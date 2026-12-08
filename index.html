@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#9e2a2b">
+<meta name="description" content="Registro de ventas, compras, gastos y fiados del puesto de pollo y res.">
+<title>Cuaderno del Puesto</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="vista"><p class="cargando">Abriendo el cuaderno…</p></main>
+
+<nav id="nav" aria-label="Secciones">
+  <button data-act="nav" data-v="inicio" class="on">
+    <svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Inicio</button>
+  <button data-act="nav" data-v="movs">
+    <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Cuaderno</button>
+  <button data-act="nav" data-v="cuentas">
+    <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.5"/></svg>Cuentas</button>
+  <button data-act="nav" data-v="reportes">
+    <svg viewBox="0 0 24 24"><path d="M5 20V11M11 20V5M17 20v-7M2 20h20"/></svg>Reportes</button>
+  <button data-act="nav" data-v="ajustes">
+    <svg viewBox="0 0 24 24"><path d="M3 6h11M18 6h3M3 12h4M11 12h10M3 18h13M20 18h1"/><circle cx="16" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Ajustes</button>
+</nav>
+
+<div id="hoja" class="hoja" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="voz.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
