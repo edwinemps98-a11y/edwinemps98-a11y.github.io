@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -131,6 +131,49 @@ function resumen(a, b) {
   return o;
 }
 
+/* ================= Caja diaria =================
+   Dinero al empezar + lo que entró − lo que salió = lo que debería haber al cerrar.
+   "Al empezar" se toma del cierre del día anterior, salvo que se escriba a mano.
+   Cada día con caja anotada se guarda como registro {id:'caja-AAAA-MM-DD', tipo:'caja', inicial, contado}. */
+const cajaRec = d => { const r = S.recs.get('caja-' + d); return r && !r.del ? r : null; };
+const tieneValor = v => v !== null && v !== undefined && v !== '';
+function efectoCaja(r) {
+  const t = totalRec(r);
+  if (r.tipo === 'venta') return r.pago === 'credito' ? 0 : t;
+  if (r.tipo === 'cobro') return t;
+  if (r.tipo === 'compra') return r.pago === 'credito' ? 0 : -t;
+  if (r.tipo === 'gasto' || r.tipo === 'pago') return -t;
+  return 0;
+}
+function cajaDelDia(dia) {
+  const porDia = {}, dias = new Set([dia]);
+  for (const r of activos()) if (r.fecha <= dia) { (porDia[r.fecha] ||= []).push(r); dias.add(r.fecha); }
+  for (const r of S.recs.values()) if (r.tipo === 'caja' && !r.del && r.fecha <= dia) dias.add(r.fecha);
+  let anterior = 0, c = null;
+  for (const d of [...dias].sort()) {
+    const cr = cajaRec(d), recs = (porDia[d] || []).sort((a, b) => (a.creado || 0) - (b.creado || 0));
+    const det = {ventas: 0, cobros: 0, compras: 0, gastos: 0, pagos: 0, fiados: 0, creditos: 0};
+    for (const r of recs) {
+      const t = totalRec(r), cred = r.pago === 'credito';
+      if (r.tipo === 'venta') det[cred ? 'fiados' : 'ventas'] += t;
+      else if (r.tipo === 'compra') det[cred ? 'creditos' : 'compras'] += t;
+      else if (r.tipo === 'cobro') det.cobros += t;
+      else if (r.tipo === 'gasto') det.gastos += t;
+      else if (r.tipo === 'pago') det.pagos += t;
+    }
+    for (const k in det) det[k] = r2(det[k]);
+    const inicialFijado = !!cr && tieneValor(cr.inicial);
+    const inicial = r2(inicialFijado ? num(cr.inicial) : anterior);
+    const entra = r2(det.ventas + det.cobros), sale = r2(det.compras + det.gastos + det.pagos);
+    const esperado = r2(inicial + entra - sale);
+    const contado = cr && tieneValor(cr.contado) ? r2(num(cr.contado)) : null;
+    c = {dia: d, inicial, inicialFijado, entra, sale, esperado, contado, dif: contado === null ? null : r2(contado - esperado),
+      final: contado === null ? esperado : contado, det, recs};
+    anterior = c.final;
+  }
+  return c;
+}
+
 /* Cuentas por cobrar (clientes) o por pagar (proveedores). Los pagos se aplican a la deuda más antigua primero. */
 function cuentas(clase) {
   const [tc, tp] = clase === 'cobrar' ? ['venta', 'cobro'] : ['compra', 'pago'];
@@ -226,7 +269,8 @@ function filaRec(r) {
 const listaRecs = (recs, vacio) => recs.length ? `<div class="lista">${recs.map(filaRec).join('')}</div>` : `<div class="vacio">${vacio}</div>`;
 
 function kpi(titulo, valor, sub, cls = '', act = '') {
-  const extra = act ? ` role="button" tabindex="0" data-act="nav" data-v="${act}"` : '';
+  const extra = !act ? '' : act === 'caja-hoy' ? ` role="button" tabindex="0" data-act="caja-resumen" data-d="${hoyISO()}"`
+    : ` role="button" tabindex="0" data-act="nav" data-v="${act}"`;
   return `<div class="kpi ${cls}"${extra}><span>${titulo}</span><b>${soles(valor)}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
 }
 
@@ -236,14 +280,14 @@ const ACCIONES = [
 ];
 
 function vInicio() {
-  const h = hoyISO(), o = resumen(h, h);
+  const h = hoyISO(), o = resumen(h, h), caja = cajaDelDia(h);
   const porCobrar = r2(cuentas('cobrar').reduce((a, c) => a + Math.max(0, c.saldo), 0));
   const recs = activos().filter(r => r.fecha === h).sort(ordenDesc);
   return `${cabecera('Hoy', fechaLarga(h))}
   ${S.instalable ? '<button class="banner" data-act="instalar">📲 Instalar la app en este celular</button>' : ''}
   <section class="kpis">
     ${kpi('Vendido hoy', o.ventas, `Contado ${soles(o.ventasContado)}<br>Fiado ${soles(o.ventasFiado)}`)}
-    ${kpi('Dinero del día', o.caja, 'Lo que entró menos lo que salió', o.caja < 0 ? 'neg' : '')}
+    ${kpi('Dinero en caja', caja.final, `Empecé con ${soles(caja.inicial)} · ver resumen`, caja.final < 0 ? 'neg' : '', 'caja-hoy')}
     ${kpi('Me deben', porCobrar, 'Fiados pendientes · ver', '', 'cuentas')}
     ${kpi('Compras y gastos', o.compras + o.gastos, `Compras ${soles(o.compras)}<br>Gastos ${soles(o.gastos)}`)}
   </section>
@@ -256,7 +300,7 @@ function vInicio() {
 }
 
 function vMovs() {
-  const d = S.dia, h = hoyISO(), o = resumen(d, d);
+  const d = S.dia, h = hoyISO();
   const recs = activos().filter(r => r.fecha === d).sort(ordenDesc);
   return `${cabecera('Cuaderno', d === h ? 'Hoy' : d === addDays(h, -1) ? 'Ayer' : fechaLarga(d))}
   <div class="dia-nav">
@@ -264,15 +308,88 @@ function vMovs() {
     <input type="date" id="dia-input" value="${d}" max="${h}">
     <button class="btn-ic" data-act="dia" data-n="1" aria-label="Día siguiente" ${d >= h ? 'disabled' : ''}>›</button>
   </div>
-  <div class="mini-res">
-    <div><span>Ventas</span><b>${solesCorto(o.ventas)}</b></div>
-    <div><span>Compras</span><b>${solesCorto(o.compras)}</b></div>
-    <div><span>Gastos</span><b>${solesCorto(o.gastos)}</b></div>
-    <div><span>Caja</span><b>${solesCorto(o.caja)}</b></div>
-  </div>
+  ${htmlCaja(cajaDelDia(d), true)}
+  <h2 class="sec">Registros del día <span>${recs.length}</span></h2>
   ${listaRecs(recs, 'No hay registros este día.')}
   <h2 class="sec">Agregar en este día</h2>
   <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}</div>`;
+}
+
+/* ---------- Caja: tarjeta, resumen y edición ---------- */
+const detTxt = pares => pares.filter(([, v]) => v > 0.004).map(([t, v]) => `${t} ${soles(v)}`).join(' · ');
+function htmlDifCaja(c) {
+  if (c.contado === null) return '';
+  const d = c.dif, txt = Math.abs(d) < 0.005 ? '✓ Cuadra exacto' : d > 0 ? `Sobran ${soles(d)}` : `Faltan ${soles(-d)}`;
+  return `<div class="caja-fila"><span>🧮 Contado al cerrar</span><b>${soles(c.contado)}</b></div>
+    <div class="caja-dif ${Math.abs(d) < 0.005 ? 'ok' : d > 0 ? 'sobra' : 'falta'}">${txt}</div>`;
+}
+function htmlCaja(c, conBotones) {
+  const ent = detTxt([['Ventas al contado', c.det.ventas], ['Cobros de fiados', c.det.cobros]]);
+  const sal = detTxt([['Compras', c.det.compras], ['Gastos', c.det.gastos], ['Pagos a proveedores', c.det.pagos]]);
+  const sinDinero = detTxt([['Fiados', c.det.fiados], ['Compras a crédito', c.det.creditos]]);
+  return `<div class="card caja">
+    <h3>Caja del día</h3>
+    <div class="caja-fila"><span>💵 Dinero al empezar<small>${c.inicialFijado ? 'Anotado a mano' : 'Lo que quedó el día anterior'}</small></span><b>${soles(c.inicial)}</b></div>
+    <div class="caja-fila ent"><span>➕ Entró${ent ? `<small>${ent}</small>` : ''}</span><b>${soles(c.entra)}</b></div>
+    <div class="caja-fila sal"><span>➖ Salió${sal ? `<small>${sal}</small>` : ''}</span><b>− ${soles(c.sale)}</b></div>
+    <div class="caja-fila total"><span>= Debería haber al cerrar</span><b>${soles(c.esperado)}</b></div>
+    ${htmlDifCaja(c)}
+    ${sinDinero ? `<p class="ayuda">No movieron dinero (quedan como deuda): ${sinDinero}</p>` : ''}
+    ${conBotones ? `<div class="fila-btns"><button class="btn" data-act="caja-editar" data-d="${c.dia}">✏️ Anotar caja</button>
+      <button class="btn pri" data-act="caja-resumen" data-d="${c.dia}">📋 Resumen</button></div>` : ''}
+  </div>`;
+}
+const horaDe = ms => ms ? new Date(ms).toLocaleTimeString('es-PE', {hour: '2-digit', minute: '2-digit'}) : '';
+function descMov(r) {
+  const it = r.items ? r.items.map(i => `${num(i.cant) ? fmtCant(i.cant) + ' ' + i.u + ' ' : ''}${i.p}`).join(', ') : '';
+  if (r.tipo === 'venta') return (r.pago === 'credito' ? 'Fiado' : 'Venta') + (r.persona ? ' · ' + r.persona : '') + (it ? ' · ' + it : '');
+  if (r.tipo === 'compra') return (r.pago === 'credito' ? 'Compra a crédito' : 'Compra') + (r.persona ? ' · ' + r.persona : '') + (it ? ' · ' + it : '');
+  if (r.tipo === 'cobro') return 'Cobro · ' + r.persona;
+  if (r.tipo === 'pago') return 'Pago a ' + r.persona;
+  return 'Gasto · ' + (r.concepto || 'Otros');
+}
+function abrirResumenCaja(d) {
+  const c = cajaDelDia(d);
+  let saldo = c.inicial;
+  const conDinero = c.recs.filter(r => efectoCaja(r) !== 0), sinDinero = c.recs.filter(r => efectoCaja(r) === 0);
+  const filas = conDinero.map(r => {
+    const e = efectoCaja(r); saldo = r2(saldo + e);
+    return `<tr data-act="editar" data-id="${esc(r.id)}"><td>${horaDe(r.creado)}<small>${esc(descMov(r))}</small></td>
+      <td style="color:${e > 0 ? 'var(--pos)' : 'var(--txt)'}">${e > 0 ? '+' : '−'} ${soles(Math.abs(e))}</td><td><b>${soles(saldo)}</b></td></tr>`;
+  }).join('');
+  abrirHoja(`${cabHoja('Resumen del día')}
+    <p class="ayuda" style="margin-top:0;font-weight:600;font-size:15px">${esc(fechaLarga(d))[0].toUpperCase() + fechaLarga(d).slice(1)}</p>
+    ${htmlCaja(c, false)}
+    <div class="card"><h3>Movimientos de dinero</h3>
+      ${conDinero.length ? `<table class="t mov"><tr><th>Hora</th><th>Monto</th><th>Queda</th></tr>
+        <tr><td>Al empezar</td><td></td><td><b>${soles(c.inicial)}</b></td></tr>${filas}</table>` : '<p class="ayuda">No hubo entradas ni salidas de dinero.</p>'}</div>
+    ${sinDinero.length ? `<div class="card"><h3>Fiados y compras a crédito</h3><p class="ayuda">No movieron dinero: quedan en Cuentas.</p>
+      <table class="t mov">${sinDinero.map(r => `<tr data-act="editar" data-id="${esc(r.id)}"><td>${horaDe(r.creado)}<small>${esc(descMov(r))}</small></td><td>${soles(totalRec(r))}</td></tr>`).join('')}</table></div>` : ''}
+    <div class="fila-btns"><button class="btn" data-act="caja-editar" data-d="${d}">✏️ Anotar caja</button>
+      <button class="btn wa" data-act="caja-whatsapp" data-d="${d}">Compartir</button></div>`);
+}
+function textoResumenCaja(d) {
+  const c = cajaDelDia(d), L = [`*Resumen del día · ${fechaLarga(d)}*`, '', `💵 Empecé con: ${soles(c.inicial)}`, `➕ Entró: ${soles(c.entra)}`];
+  [['Ventas al contado', c.det.ventas], ['Cobros de fiados', c.det.cobros]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
+  L.push(`➖ Salió: ${soles(c.sale)}`);
+  [['Compras', c.det.compras], ['Gastos', c.det.gastos], ['Pagos a proveedores', c.det.pagos]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
+  L.push(`💰 Debería haber al cerrar: ${soles(c.esperado)}`);
+  if (c.contado !== null) L.push(`🧮 Contado: ${soles(c.contado)}${Math.abs(c.dif) < 0.005 ? ' (cuadra ✓)' : c.dif > 0 ? ` (sobran ${soles(c.dif)})` : ` (faltan ${soles(-c.dif)})`}`);
+  if (c.det.fiados > 0.004) L.push(`📒 Fiado del día: ${soles(c.det.fiados)}`);
+  if (c.det.creditos > 0.004) L.push(`🚚 Compras a crédito: ${soles(c.det.creditos)}`);
+  return L.join('\n');
+}
+function abrirEditarCaja(d) {
+  const c = cajaDelDia(d);
+  abrirHoja(`${cabHoja('Inicio y cierre de caja')}
+    <p class="ayuda" style="margin-top:0">${esc(fechaLarga(d))}</p>
+    <label class="campo"><span>💵 Dinero al empezar el día (S/)</span>
+      <input id="caja-inicial" inputmode="decimal" value="${c.inicialFijado ? fmtIn(c.inicial) || '0' : ''}" placeholder="${fmtIn(c.inicial) || '0.00'}" style="font-size:22px;font-weight:700"></label>
+    <p class="ayuda">Si lo dejas vacío se usa lo que quedó el día anterior: <b>${soles(cajaDelDia(addDays(d, -1)).final)}</b>.</p>
+    <label class="campo"><span>🧮 Dinero contado al cerrar (S/)</span>
+      <input id="caja-contado" inputmode="decimal" value="${c.contado === null ? '' : fmtIn(c.contado) || '0'}" placeholder="Debería haber ${soles(c.esperado)}" style="font-size:22px;font-weight:700"></label>
+    <p class="ayuda">Opcional. Al contar la plata al final del día, la app te dice si sobra o falta. Lo contado será el inicio del día siguiente.</p>
+    <button class="btn pri" data-act="caja-guardar" data-d="${d}">✓ Guardar</button>`);
 }
 
 function vCuentas() {
@@ -846,6 +963,19 @@ const ACC = {
     guardarCatalogo(catalogo().map(p => p.id === d.id ? {...p, oculto: true} : p)); cerrarHoja();
   },
   instalar: async () => { const p = S.instalable; if (!p) return; p.prompt(); await p.userChoice; S.instalable = null; render(); },
+  'caja-resumen': d => abrirResumenCaja(d.d),
+  'caja-editar': d => abrirEditarCaja(d.d),
+  'caja-guardar': d => {
+    const vi = $('#caja-inicial').value.trim(), vc = $('#caja-contado').value.trim();
+    const prev = S.recs.get('caja-' + d.d) || {id: 'caja-' + d.d, tipo: 'caja', fecha: d.d};
+    saveRec({...prev, del: false, inicial: vi === '' ? '' : r2(num(vi)), contado: vc === '' ? '' : r2(num(vc))});
+    cerrarHoja(); toast('Caja guardada ✓');
+  },
+  'caja-whatsapp': async d => {
+    const txt = textoResumenCaja(d.d);
+    if (navigator.share) { try { await navigator.share({text: txt}); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
+  },
   'bienvenida-ok': () => { S.cfg.autor = ($('#b-autor').value || '').trim(); guardarCfg(); cerrarHoja(); },
 };
 document.addEventListener('click', e => {
