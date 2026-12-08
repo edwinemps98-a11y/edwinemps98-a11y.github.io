@@ -1,5 +1,5 @@
 /* Service worker: permite abrir la app sin internet. */
-const CACHE = 'cuaderno-puesto-v1.1.0';
+const CACHE = 'cuaderno-puesto-v1.2.0';
 const ARCHIVOS = ['./', 'index.html', 'app.css', 'app.js', 'voz.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/icon-180.png'];
 

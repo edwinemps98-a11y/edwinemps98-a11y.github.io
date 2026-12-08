@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -94,7 +94,7 @@ const DEFAULT_PRODUCTOS = [
   {id: 'mondongo', nombre: 'Mondongo', cat: 'Res', unidad: 'kg', alias: 'panza, librillo'},
 ];
 const CATS = ['Pollo', 'Res', 'Otro'];
-const GASTOS_COMUNES = ['Bolsas', 'Hielo', 'Transporte / pasaje', 'Alquiler del puesto', 'Luz', 'Agua', 'Gas', 'Limpieza', 'Comida', 'Herramientas', 'Pagos municipales', 'Otros'];
+const GASTOS_COMUNES = ['Bolsas', 'Hielo', 'Transporte / pasaje', 'Alquiler del puesto', 'Luz', 'Agua', 'Gas', 'Limpieza', 'Comida', 'Herramientas', 'Pagos municipales', 'Faltante de caja', 'Retiro para la casa', 'Otros'];
 
 /* ================= Datos y cálculos ================= */
 const activos = () => [...S.recs.values()].filter(r => !r.del && TIPOS[r.tipo]);
@@ -135,6 +135,7 @@ function resumen(a, b) {
    Dinero al empezar + lo que entró − lo que salió = lo que debería haber al cerrar.
    "Al empezar" se toma del cierre del día anterior, salvo que se escriba a mano.
    Cada día con caja anotada se guarda como registro {id:'caja-AAAA-MM-DD', tipo:'caja', inicial, contado}. */
+const gastoDifCaja = d => activos().find(r => r.tipo === 'gasto' && r.origen === 'caja-dif' && r.fecha === d);
 const cajaRec = d => { const r = S.recs.get('caja-' + d); return r && !r.del ? r : null; };
 const tieneValor = v => v !== null && v !== undefined && v !== '';
 function efectoCaja(r) {
@@ -323,13 +324,20 @@ function htmlDifCaja(c) {
   return `<div class="caja-fila"><span>🧮 Contado al cerrar</span><b>${soles(c.contado)}</b></div>
     <div class="caja-dif ${Math.abs(d) < 0.005 ? 'ok' : d > 0 ? 'sobra' : 'falta'}">${txt}</div>`;
 }
+function notaInicio(c) {
+  const g = gastoDifCaja(c.dia);
+  if (g) return `Cierre del día anterior. Al contar había ${soles(c.inicial - totalRec(g))}: la diferencia de ${soles(totalRec(g))} se anotó como gasto «${esc(g.concepto || 'Otros')}»`;
+  if (!c.inicialFijado) return 'Lo que quedó el día anterior';
+  const ant = cajaDelDia(addDays(c.dia, -1)).final, mas = r2(c.inicial - ant);
+  return mas > 0.004 ? `Anotado a mano: ${soles(mas)} más que el cierre anterior (${soles(ant)})` : 'Anotado a mano';
+}
 function htmlCaja(c, conBotones) {
   const ent = detTxt([['Ventas al contado', c.det.ventas], ['Cobros de fiados', c.det.cobros]]);
   const sal = detTxt([['Compras', c.det.compras], ['Gastos', c.det.gastos], ['Pagos a proveedores', c.det.pagos]]);
   const sinDinero = detTxt([['Fiados', c.det.fiados], ['Compras a crédito', c.det.creditos]]);
   return `<div class="card caja">
     <h3>Caja del día</h3>
-    <div class="caja-fila"><span>💵 Dinero al empezar<small>${c.inicialFijado ? 'Anotado a mano' : 'Lo que quedó el día anterior'}</small></span><b>${soles(c.inicial)}</b></div>
+    <div class="caja-fila"><span>💵 Dinero al empezar<small>${notaInicio(c)}</small></span><b>${soles(c.inicial)}</b></div>
     <div class="caja-fila ent"><span>➕ Entró${ent ? `<small>${ent}</small>` : ''}</span><b>${soles(c.entra)}</b></div>
     <div class="caja-fila sal"><span>➖ Salió${sal ? `<small>${sal}</small>` : ''}</span><b>− ${soles(c.sale)}</b></div>
     <div class="caja-fila total"><span>= Debería haber al cerrar</span><b>${soles(c.esperado)}</b></div>
@@ -354,7 +362,7 @@ function abrirResumenCaja(d) {
   const conDinero = c.recs.filter(r => efectoCaja(r) !== 0), sinDinero = c.recs.filter(r => efectoCaja(r) === 0);
   const filas = conDinero.map(r => {
     const e = efectoCaja(r); saldo = r2(saldo + e);
-    return `<tr data-act="editar" data-id="${esc(r.id)}"><td>${horaDe(r.creado)}<small>${esc(descMov(r))}</small></td>
+    return `<tr data-act="editar" data-id="${esc(r.id)}"><td>${r.origen === 'caja-dif' ? 'Al abrir' : horaDe(r.creado)}<small>${esc(descMov(r))}${r.origen === 'caja-dif' ? ' (diferencia de caja)' : ''}</small></td>
       <td style="color:${e > 0 ? 'var(--pos)' : 'var(--txt)'}">${e > 0 ? '+' : '−'} ${soles(Math.abs(e))}</td><td><b>${soles(saldo)}</b></td></tr>`;
   }).join('');
   abrirHoja(`${cabHoja('Resumen del día')}
@@ -380,12 +388,13 @@ function textoResumenCaja(d) {
   return L.join('\n');
 }
 function abrirEditarCaja(d) {
-  const c = cajaDelDia(d);
+  const c = cajaDelDia(d), g = gastoDifCaja(d), ant = cajaDelDia(addDays(d, -1)).final;
+  const valIni = g ? fmtIn(r2(ant - totalRec(g))) || '0' : c.inicialFijado ? fmtIn(c.inicial) || '0' : '';
   abrirHoja(`${cabHoja('Inicio y cierre de caja')}
     <p class="ayuda" style="margin-top:0">${esc(fechaLarga(d))}</p>
     <label class="campo"><span>💵 Dinero al empezar el día (S/)</span>
-      <input id="caja-inicial" inputmode="decimal" value="${c.inicialFijado ? fmtIn(c.inicial) || '0' : ''}" placeholder="${fmtIn(c.inicial) || '0.00'}" style="font-size:22px;font-weight:700"></label>
-    <p class="ayuda">Si lo dejas vacío se usa lo que quedó el día anterior: <b>${soles(cajaDelDia(addDays(d, -1)).final)}</b>.</p>
+      <input id="caja-inicial" inputmode="decimal" value="${valIni}" placeholder="${fmtIn(ant) || '0.00'}" style="font-size:22px;font-weight:700"></label>
+    <p class="ayuda">Si lo dejas vacío se usa lo que quedó el día anterior: <b>${soles(ant)}</b>. Si hay menos, la diferencia se anota como gasto «Otros» (puedes cambiarle el nombre).</p>
     <label class="campo"><span>🧮 Dinero contado al cerrar (S/)</span>
       <input id="caja-contado" inputmode="decimal" value="${c.contado === null ? '' : fmtIn(c.contado) || '0'}" placeholder="Debería haber ${soles(c.esperado)}" style="font-size:22px;font-weight:700"></label>
     <p class="ayuda">Opcional. Al contar la plata al final del día, la app te dice si sobra o falta. Lo contado será el inicio del día siguiente.</p>
@@ -552,9 +561,10 @@ function nuevoDraft(t) {
   return d;
 }
 
-function abrirForm(d, escuchado) {
+function abrirForm(d, escuchado, aviso) {
   F = JSON.parse(JSON.stringify(d));
   F._escuchado = escuchado || '';
+  F._aviso = aviso || '';
   if (F.items) F.items.forEach(it => {
     if (it.pid && !num(it.precio) && !num(it.total)) it.precio = ultimoPrecio(F.tipo, it.pid);
     if (num(it.cant) && num(it.precio) && !num(it.total)) it.total = r2(num(it.cant) * num(it.precio));
@@ -597,6 +607,7 @@ function htmlForm() {
   const nuevo = !d.id;
   const titulos = {venta: d.pago === 'credito' ? 'Venta fiada' : 'Venta', compra: 'Compra a proveedor', gasto: 'Gasto', cobro: 'Cobrar deuda', pago: 'Pagar a proveedor'};
   let h = cabHoja((nuevo ? '' : 'Editar · ') + titulos[t]);
+  if (d._aviso) h += `<div class="escuche"><b>Diferencia de caja</b>${esc(d._aviso)}</div>`;
   if (d._escuchado) h += `<div class="escuche"><b>Escuché</b>“${esc(d._escuchado)}”<br><small>Revisa que todo esté bien antes de guardar.</small></div>`;
   h += `<div class="chips" style="margin-top:10px">${['venta', 'compra', 'gasto', 'cobro', 'pago'].map(x =>
     `<button class="chip ${x === t ? 'on' : ''}" data-act="set-tipo" data-v="${x}">${{venta: 'Venta', compra: 'Compra', gasto: 'Gasto', cobro: 'Cobro', pago: 'Pago'}[x]}</button>`).join('')}</div>`;
@@ -666,6 +677,7 @@ function guardarForm() {
   const rec = {id: d.id || uid(), tipo: t, fecha: d.fecha || hoyISO(), persona: (d.persona || '').trim().replace(/\s+/g, ' '),
     nota: (d.nota || '').trim(), creado: d.creado || Date.now(), autor: d.autor || S.cfg.autor || ''};
   if (!rol) rec.persona = '';
+  if (d.origen) rec.origen = d.origen;
   if (rec.persona) { const ex = personas(rol).find(n => norm(n) === norm(rec.persona)); rec.persona = ex || rec.persona[0].toUpperCase() + rec.persona.slice(1); }
   if (d.items) {
     rec.pago = d.pago === 'credito' ? 'credito' : 'contado';
@@ -967,9 +979,25 @@ const ACC = {
   'caja-editar': d => abrirEditarCaja(d.d),
   'caja-guardar': d => {
     const vi = $('#caja-inicial').value.trim(), vc = $('#caja-contado').value.trim();
+    const g = gastoDifCaja(d.d), ant = cajaDelDia(addDays(d.d, -1)).final;
+    let inicial = vi === '' ? '' : r2(num(vi)), gastoId = null;
+    const falta = inicial === '' ? 0 : r2(ant - inicial);
+    if (falta > 0.004) {
+      // Hay menos plata que al cerrar el día anterior: la diferencia va como gasto y el inicio sigue siendo el cierre anterior.
+      const rec = g ? {...g} : {id: uid(), tipo: 'gasto', fecha: d.d, concepto: 'Otros', persona: '', origen: 'caja-dif', creado: parseISO(d.d).getTime() + 1};
+      rec.monto = falta;
+      rec.nota = `Diferencia de caja: cierre anterior ${soles(ant)}, al empezar ${soles(inicial)}`;
+      saveRec(rec); gastoId = rec.id; inicial = '';
+    } else {
+      if (g) saveRec({...g, del: true});
+      if (Math.abs(falta) < 0.005) inicial = '';
+    }
     const prev = S.recs.get('caja-' + d.d) || {id: 'caja-' + d.d, tipo: 'caja', fecha: d.d};
-    saveRec({...prev, del: false, inicial: vi === '' ? '' : r2(num(vi)), contado: vc === '' ? '' : r2(num(vc))});
-    cerrarHoja(); toast('Caja guardada ✓');
+    saveRec({...prev, del: false, inicial, contado: vc === '' ? '' : r2(num(vc))});
+    if (gastoId) {
+      abrirForm(S.recs.get(gastoId), '', `Al empezar había ${soles(ant - falta)} y el día anterior cerró con ${soles(ant)}. La diferencia de ${soles(falta)} se anotó como gasto. Cámbiale el nombre si sabes en qué se usó.`);
+      setTimeout(() => { const i = $('[data-f=concepto]'); if (i) { i.focus(); i.select(); } }, 80);
+    } else { cerrarHoja(); toast('Caja guardada ✓'); }
   },
   'caja-whatsapp': async d => {
     const txt = textoResumenCaja(d.d);
