@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.11.0';
+const VERSION = '1.11.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1117,22 +1117,18 @@ const MES3 = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SET', 'OC
 const diaMes = d => { const x = parseISO(d); return `${x.getDate()} ${MES3[x.getMonth()]}`; };
 const nro = n => r2(n).toLocaleString('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 function detalleProveedor(c) {
-  // Las compras al contado también salen (se pagan en el momento: Monto y A cuenta iguales, el saldo no cambia).
-  const contado = activos().filter(r => r.tipo === 'compra' && r.pago !== 'credito' && norm(r.persona) === c.k);
-  const recs = [...c.cargos, ...c.abonos, ...contado].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.creado || 0) - (b.creado || 0));
+  // Solo compras a crédito y pagos (las compras al contado no salen).
+  const recs = [...c.cargos, ...c.abonos].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.creado || 0) - (b.creado || 0));
   let ult = -1; recs.forEach((r, i) => { if (r.tipo === 'pago') ult = i; });
   let saldo = 0;
   for (let i = 0; i < Math.max(ult, 0); i++) if (recs[i].tipo === 'pago' || recs[i].pago === 'credito') saldo += recs[i].tipo === 'pago' ? -totalRec(recs[i]) : totalRec(recs[i]);
   const inicial = r2(saldo), filas = [];
   for (const r of recs.slice(Math.max(ult, 0))) {
     if (r.tipo === 'pago') { saldo -= totalRec(r); filas.push({dia: diaMes(r.fecha), producto: 'Pago a cuenta' + (r.nota ? ` (${r.nota})` : ''), acuenta: totalRec(r), saldo: r2(saldo), pago: true}); continue; }
-    const its = r.items || [], alContado = r.pago !== 'credito';
-    its.forEach((i, n) => {
+    for (const i of r.items || []) {
       saldo += num(i.total);
-      const f = {dia: diaMes(r.fecha), producto: (i.p || 'Producto') + (alContado ? ' (contado)' : ''), kg: num(i.cant) ? num(i.cant) : null, precio: num(i.precio) ? num(i.precio) : null, monto: num(i.total)};
-      if (alContado) { f.acuenta = num(i.total); saldo -= num(i.total); }
-      f.saldo = r2(saldo); filas.push(f);
-    });
+      filas.push({dia: diaMes(r.fecha), producto: i.p || 'Producto', kg: num(i.cant) ? num(i.cant) : null, precio: num(i.precio) ? num(i.precio) : null, monto: num(i.total), saldo: r2(saldo)});
+    }
   }
   return {inicial, filas, final: r2(saldo), desdePago: ult >= 0 ? recs[ult].fecha : null};
 }
