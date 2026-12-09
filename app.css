@@ -279,3 +279,11 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .wa-tit{font-weight:700;font-size:14px;color:#1f6b3d;margin-bottom:8px}
 .wa-msg{background:#fff;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.45;white-space:pre-wrap;margin-bottom:10px;color:var(--txt)}
 .wa-previa .btn.wa{width:100%}
+
+/* Ahorros */
+.tag.ahorro{background:#fde7ef;color:#b0396b}
+.ahorro-card{display:flex;align-items:center;gap:10px;width:100%;background:#fff6f9;border:1px solid #f3c6d7;border-radius:14px;padding:12px 14px;margin:0 0 12px;text-align:left;font:inherit;color:var(--txt);cursor:pointer}
+.ahorro-card span{flex:1;font-weight:700;font-size:16px}
+.ahorro-card small{display:block;font-weight:400;font-size:12px;color:var(--sub,#777)}
+.ahorro-card b{font-size:18px;color:#b0396b}
+.ahorro-card i{font-style:normal;font-size:20px;color:#b0396b}

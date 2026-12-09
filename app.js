@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.9.6';
+const VERSION = '1.10.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -74,6 +74,7 @@ const TIPOS = {
   gasto:  {label: 'Gasto', ent: false, rol: null},
   cobro:  {label: 'Cobro', ent: true, rol: 'cliente'},
   pago:   {label: 'Pago a proveedor', ent: false, rol: 'proveedor'},
+  ahorro: {label: 'Ahorro', ent: false, rol: null},   // mov: 'pasar' (sale de la caja a ahorros) o 'sacar' (vuelve a la caja)
 };
 
 const DEFAULT_PRODUCTOS = [
@@ -112,11 +113,12 @@ const productoPorId = id => catalogo().find(p => p.id === id);
 function etiquetaRec(r) {
   if (r.tipo === 'venta') return r.pago === 'credito' ? ['Fiado', 'fiado'] : ['Venta', 'venta'];
   if (r.tipo === 'compra') return r.pago === 'credito' ? ['Compra a crédito', 'credito'] : ['Compra', 'compra'];
+  if (r.tipo === 'ahorro') return r.mov === 'sacar' ? ['De ahorros', 'ahorro'] : ['A ahorros', 'ahorro'];
   return [TIPOS[r.tipo].label, r.tipo];
 }
 
 function resumen(a, b) {
-  const o = {ventas: 0, ventasContado: 0, ventasFiado: 0, compras: 0, comprasContado: 0, comprasCredito: 0, gastos: 0, cobros: 0, pagos: 0};
+  const o = {ventas: 0, ventasContado: 0, ventasFiado: 0, compras: 0, comprasContado: 0, comprasCredito: 0, gastos: 0, cobros: 0, pagos: 0, ahorro: 0, deAhorro: 0};
   for (const r of activos()) {
     if (r.fecha < a || r.fecha > b) continue;
     const t = totalRec(r);
@@ -125,7 +127,9 @@ function resumen(a, b) {
     else if (r.tipo === 'gasto') o.gastos += t;
     else if (r.tipo === 'cobro') o.cobros += t;
     else if (r.tipo === 'pago') o.pagos += t;
+    else if (r.tipo === 'ahorro') { if (r.mov === 'sacar') o.deAhorro += t; else o.ahorro += t; }
   }
+  // Pasar plata a ahorros no es gasto: no cambia la ganancia, solo dónde está la plata.
   o.caja = o.ventasContado + o.cobros - o.comprasContado - o.pagos - o.gastos;
   o.resultado = o.ventas - o.compras - o.gastos;
   for (const k in o) o[k] = r2(o[k]);
@@ -161,23 +165,25 @@ const esDomingo = d => parseISO(d).getDay() === 0;
 function cajaSemana(d) {
   const lun = lunesDe(d), dom = addDays(lun, 6), h = hoyISO();
   const fin = dom <= h ? dom : h < lun ? dom : h;
-  const det = {ventas: 0, cobros: 0, compras: 0, gastos: 0, pagos: 0, fiados: 0, creditos: 0};
+  const det = {ventas: 0, cobros: 0, compras: 0, gastos: 0, pagos: 0, fiados: 0, creditos: 0, ahorro: 0, deAhorro: 0, tras: 0, trasSacar: 0};
   let entra = 0, sale = 0;
   for (let x = lun; x <= fin; x = addDays(x, 1)) {
     const c = cajaDelDia(x);
     for (const k in det) det[k] += c.det[k];
     entra += c.entra; sale += c.sale;
+    // Lo pasado a ahorros después de contar en días anteriores ya salió de la caja de la semana.
+    if (x !== fin) { det.ahorro += c.tras; det.tras -= c.tras; sale += c.tras; det.deAhorro += c.trasSacar; det.trasSacar -= c.trasSacar; entra += c.trasSacar; }
   }
   for (const k in det) det[k] = r2(det[k]);
   const cf = cajaDelDia(fin), ini = cajaDelDia(lun);
   return {lun, dom, fin, terminada: fin === dom, inicial: ini.inicial, entra: r2(entra), sale: r2(sale), det,
-    esperado: cf.esperado, contado: cf.contado, dif: cf.dif, ventas: ventasDiaRec(fin)};
+    esperado: cf.esperado, contado: cf.contado, dif: cf.dif, final: cf.final, ventas: ventasDiaRec(fin)};
 }
 const rangoSemana = w => `${fechaCorta(w.lun)} al ${fechaCorta(w.dom)}`;
 function htmlSemana(d) {
   const w = cajaSemana(d);
-  const ent = detTxt([['Ventas al contado', w.det.ventas], ['Cobros de fiados', w.det.cobros]]);
-  const sal = detTxt([['Compras', w.det.compras], ['Gastos', w.det.gastos], ['Pagos a proveedores', w.det.pagos]]);
+  const ent = detTxt([['Ventas al contado', w.det.ventas], ['Cobros de fiados', w.det.cobros], ['Sacado de ahorros', w.det.deAhorro]]);
+  const sal = detTxt([['Compras', w.det.compras], ['Gastos', w.det.gastos], ['Pagos a proveedores', w.det.pagos], ['Pasado a ahorros', w.det.ahorro]]);
   const cuando = w.terminada ? 'el domingo' : 'hoy';
   let conteo = '';
   if (w.contado !== null) {
@@ -185,6 +191,7 @@ function htmlSemana(d) {
     conteo = `<div class="caja-fila"><span>🧮 Contado ${w.terminada ? 'el domingo' : 'el ' + fechaCorta(w.fin)}</span><b>${soles(w.contado)}</b></div>
       <div class="caja-dif ${Math.abs(x) < 0.005 ? 'ok' : x > 0 ? 'sobra' : 'falta'}">${txt}</div>
       ${x > 0.004 ? `<button class="btn agregar" style="margin-top:8px" data-act="caja-ventas" data-d="${w.fin}" data-sem="1">🍗 Anotar ${soles(x)} como ventas de la semana</button>` : ''}
+      ${htmlTrasCierre(w.det.tras, w.det.trasSacar, w.final)}
       ${w.ventas ? `<p class="ayuda">Incluye ${soles(totalRec(w.ventas))} de ventas calculadas al contar la caja.</p>` : ''}`;
   }
   return `<div class="card caja semana">
@@ -237,11 +244,14 @@ function abrirCierreSemana(d) {
 }
 function textoResumenSemana(d) {
   const w = cajaSemana(d), L = [`*Cierre de la semana · ${rangoSemana(w)}*`, '', `💵 Empecé con: ${soles(w.inicial)}`, `➕ Entró: ${soles(w.entra)}`];
-  [['Ventas al contado', w.det.ventas], ['Cobros de fiados', w.det.cobros]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
+  [['Ventas al contado', w.det.ventas], ['Cobros de fiados', w.det.cobros], ['Sacado de ahorros', w.det.deAhorro]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
   L.push(`➖ Salió: ${soles(w.sale)}`);
-  [['Compras', w.det.compras], ['Gastos', w.det.gastos], ['Pagos a proveedores', w.det.pagos]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
+  [['Compras', w.det.compras], ['Gastos', w.det.gastos], ['Pagos a proveedores', w.det.pagos], ['Pasado a ahorros', w.det.ahorro]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
   L.push(`💰 Debería haber: ${soles(w.esperado)}`);
   if (w.contado !== null) L.push(`🧮 Contado: ${soles(w.contado)}${Math.abs(w.dif) < 0.005 ? ' (cuadra ✓)' : w.dif > 0 ? ` (sobran ${soles(w.dif)})` : ` (faltan ${soles(-w.dif)})`}`);
+  if (w.det.tras > 0.004) L.push(`🐷 Pasé a ahorros: ${soles(w.det.tras)}`);
+  if (w.det.trasSacar > 0.004) L.push(`↩️ Saqué de ahorros: ${soles(w.det.trasSacar)}`);
+  if (w.det.tras > 0.004 || w.det.trasSacar > 0.004) L.push(`💵 Queda en caja: ${soles(w.final)}`);
   if (w.det.fiados > 0.004) L.push(`📒 Fiado en la semana: ${soles(w.det.fiados)}`);
   if (w.det.creditos > 0.004) L.push(`🚚 Compras a crédito: ${soles(w.det.creditos)}`);
   return L.join('\n');
@@ -262,6 +272,7 @@ function efectoCaja(r) {
   if (r.tipo === 'cobro') return t;
   if (r.tipo === 'compra') return r.pago === 'credito' ? 0 : -t;
   if (r.tipo === 'gasto' || r.tipo === 'pago') return -t;
+  if (r.tipo === 'ahorro') return r.mov === 'sacar' ? t : -t;
   return 0;
 }
 function cajaDelDia(dia) {
@@ -271,7 +282,7 @@ function cajaDelDia(dia) {
   let anterior = 0, c = null;
   for (const d of [...dias].sort()) {
     const cr = cajaRec(d), recs = (porDia[d] || []).sort((a, b) => (a.creado || 0) - (b.creado || 0));
-    const det = {ventas: 0, cobros: 0, compras: 0, gastos: 0, pagos: 0, fiados: 0, creditos: 0};
+    const det = {ventas: 0, cobros: 0, compras: 0, gastos: 0, pagos: 0, fiados: 0, creditos: 0, ahorro: 0, deAhorro: 0, tras: 0, trasSacar: 0};
     for (const r of recs) {
       const t = totalRec(r), cred = r.pago === 'credito';
       if (r.tipo === 'venta') det[cred ? 'fiados' : 'ventas'] += t;
@@ -279,15 +290,18 @@ function cajaDelDia(dia) {
       else if (r.tipo === 'cobro') det.cobros += t;
       else if (r.tipo === 'gasto') det.gastos += t;
       else if (r.tipo === 'pago') det.pagos += t;
+      else if (r.tipo === 'ahorro') det[r.mov === 'sacar' ? (r.trasCierre ? 'trasSacar' : 'deAhorro') : (r.trasCierre ? 'tras' : 'ahorro')] += t;
     }
+    const contado = cr && tieneValor(cr.contado) ? r2(num(cr.contado)) : null;
+    // Lo que se pasa a ahorros (o se saca) después de contar no entra en el cuadre: cambia lo que queda en la caja.
+    if (contado === null) { det.ahorro += det.tras; det.deAhorro += det.trasSacar; det.tras = det.trasSacar = 0; }
     for (const k in det) det[k] = r2(det[k]);
     const inicialFijado = !!cr && tieneValor(cr.inicial);
     const inicial = r2(inicialFijado ? num(cr.inicial) : anterior);
-    const entra = r2(det.ventas + det.cobros), sale = r2(det.compras + det.gastos + det.pagos);
+    const entra = r2(det.ventas + det.cobros + det.deAhorro), sale = r2(det.compras + det.gastos + det.pagos + det.ahorro);
     const esperado = r2(inicial + entra - sale);
-    const contado = cr && tieneValor(cr.contado) ? r2(num(cr.contado)) : null;
     c = {dia: d, inicial, inicialFijado, entra, sale, esperado, contado, dif: contado === null ? null : r2(contado - esperado),
-      final: contado === null ? esperado : contado, det, recs};
+      final: contado === null ? esperado : r2(contado - det.tras + det.trasSacar), tras: det.tras, trasSacar: det.trasSacar, det, recs};
     anterior = c.final;
   }
   return c;
@@ -388,11 +402,12 @@ const htmlItems = r => r.items && r.items.length ? `<ul class="rec-items">${r.it
   `<li><span>${num(i.cant) ? fmtCant(i.cant) + ' ' + esc(i.u || 'kg') + ' ' : ''}${esc(i.p || 'Producto')}</span><b>${soles(num(i.total))}</b></li>`).join('')}</ul>` : '';
 function filaRec(r) {
   const [etq, cls] = etiquetaRec(r);
-  const titulo = r.persona || (r.tipo === 'gasto' ? (r.concepto || 'Gasto') : etq);
+  const titulo = r.tipo === 'ahorro' ? (r.mov === 'sacar' ? 'Saqué de ahorros' : 'Pasé a ahorros')
+    : r.persona || (r.tipo === 'gasto' ? (r.concepto || 'Gasto') : etq);
   const items = htmlItems(r);
   let det = r.tipo === 'gasto' && r.persona ? r.concepto : '';
   if (r.nota) det = det ? det + ' · ' + r.nota : r.nota;
-  const ent = TIPOS[r.tipo].ent && !(r.tipo === 'venta' && r.pago === 'credito');
+  const ent = r.tipo === 'ahorro' ? r.mov === 'sacar' : TIPOS[r.tipo].ent && !(r.tipo === 'venta' && r.pago === 'credito');
   return `<button class="rec${claseItems(r, items)}" data-act="editar" data-id="${esc(r.id)}">
     <span class="tag ${cls}">${etq}</span>
     <span class="rec-main"><b>${esc(titulo)}</b>${verItems(r)}${det ? `<small>${esc(det)}</small>` : ''}</span>
@@ -431,7 +446,7 @@ function vInicio() {
 
 /* Orden de los movimientos del día: primero proveedores, luego clientes y al final los gastos (igual en Inicio y Cuaderno). */
 const GRUPOS_MOVS = [['🚚 Proveedores', r => r.tipo === 'compra' || r.tipo === 'pago'], ['👥 Clientes', r => r.tipo === 'venta' || r.tipo === 'cobro'],
-  ['🧾 Gastos', r => r.tipo === 'gasto']];
+  ['🧾 Gastos', r => r.tipo === 'gasto'], ['🐷 Ahorros', r => r.tipo === 'ahorro']];
 /* Lista desplegable: se abre o cierra tocando el título; la app recuerda cómo la dejaste. */
 const desplegable = (k, titulo, n, cuerpo, cls = '', abierta = true, extra = '') => {
   const open = k in S.cerrados ? !S.cerrados[k] : abierta;
@@ -448,7 +463,7 @@ function porPersona(a, b) {
   return na.localeCompare(nb, 'es') || (b.creado || 0) - (a.creado || 0);
 }
 /* Entradas (+): ventas, fiados y cobros. Salidas (−): compras, pagos y gastos. */
-const signoMov = r => (r.tipo === 'venta' || r.tipo === 'cobro') ? totalRec(r) : -totalRec(r);
+const signoMov = r => (r.tipo === 'venta' || r.tipo === 'cobro' || (r.tipo === 'ahorro' && r.mov === 'sacar')) ? totalRec(r) : -totalRec(r);
 const htmlNeto = (v, cls = 'desp-tot') => `<b class="${cls} ${v > 0.004 ? 'pos' : v < -0.004 ? 'neg' : ''}">${v > 0.004 ? '+ ' : v < -0.004 ? '− ' : ''}${soles(Math.abs(v))}</b>`;
 function htmlMovsDia(recs) {
   const neto = r2(recs.reduce((a, r) => a + signoMov(r), 0));
@@ -476,11 +491,17 @@ function vMovs() {
   ${htmlCaja(cajaDelDia(d), true)}
   ${htmlMovsDia(recs)}
   <h2 class="sec">Agregar en este día</h2>
-  <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}</div>`;
+  <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}
+    <button class="chip" data-act="ahorro-nuevo" data-d="${d}" data-mov="pasar">🐷 Ahorro</button></div>`;
 }
 
 /* ---------- Caja: tarjeta, resumen y edición ---------- */
 const detTxt = pares => pares.filter(([, v]) => v > 0.004).map(([t, v]) => `${t} ${soles(v)}`).join(' · ');
+/* Lo que se movió entre la caja y los ahorros después de contar, y lo que queda en la caja. */
+const htmlTrasCierre = (tras, sacar, final) => tras > 0.004 || sacar > 0.004 ? `
+  ${tras > 0.004 ? `<div class="caja-fila sal"><span>🐷 Pasé a ahorros<small>Después de contar</small></span><b>− ${soles(tras)}</b></div>` : ''}
+  ${sacar > 0.004 ? `<div class="caja-fila ent"><span>↩️ Saqué de ahorros<small>Después de contar</small></span><b>+ ${soles(sacar)}</b></div>` : ''}
+  <div class="caja-fila total"><span>= Queda en caja</span><b>${soles(final)}</b></div>` : '';
 function htmlDifCaja(c) {
   if (c.contado === null) return '';
   const d = c.dif, txt = Math.abs(d) < 0.005 ? '✓ Cuadra exacto' : d > 0 ? `Sobran ${soles(d)}` : `Faltan ${soles(-d)}`;
@@ -489,6 +510,7 @@ function htmlDifCaja(c) {
     <div class="caja-dif ${Math.abs(d) < 0.005 ? 'ok' : d > 0 ? 'sobra' : 'falta'}">${txt}</div>
     ${d > 0.004 && !esDomingo(c.dia) ? `<button class="btn agregar" style="margin-top:8px" data-act="caja-ventas" data-d="${c.dia}">🍗 Anotar ${soles(d)} como ventas del día</button>` : ''}
     ${d > 0.004 && esDomingo(c.dia) ? `<p class="ayuda">Es domingo: anota las ventas en la pestaña <b>📅 Cierre de semana</b> (arriba).</p>` : ''}
+    ${htmlTrasCierre(c.tras, c.trasSacar, c.final)}
     ${v ? `<p class="ayuda">Incluye ${soles(totalRec(v))} de ${v.items?.[0]?.pid === 'ventas-semana' ? 'ventas de la semana' : 'ventas del día'} calculadas al contar la caja.</p>` : ''}`;
 }
 function notaInicio(c) {
@@ -499,8 +521,8 @@ function notaInicio(c) {
   return mas > 0.004 ? `Anotado a mano: ${soles(mas)} más que el cierre anterior (${soles(ant)})` : 'Anotado a mano';
 }
 function htmlCaja(c, conBotones) {
-  const ent = detTxt([['Ventas al contado', c.det.ventas], ['Cobros de fiados', c.det.cobros]]);
-  const sal = detTxt([['Compras', c.det.compras], ['Gastos', c.det.gastos], ['Pagos a proveedores', c.det.pagos]]);
+  const ent = detTxt([['Ventas al contado', c.det.ventas], ['Cobros de fiados', c.det.cobros], ['Sacado de ahorros', c.det.deAhorro]]);
+  const sal = detTxt([['Compras', c.det.compras], ['Gastos', c.det.gastos], ['Pagos a proveedores', c.det.pagos], ['Pasado a ahorros', c.det.ahorro]]);
   const sinDinero = detTxt([['Fiados', c.det.fiados], ['Compras a crédito', c.det.creditos]]);
   return `<div class="card caja">
     <h3>Caja del día</h3>
@@ -511,7 +533,8 @@ function htmlCaja(c, conBotones) {
     ${htmlDifCaja(c)}
     ${sinDinero ? `<p class="ayuda">No movieron dinero (quedan como deuda): ${sinDinero}</p>` : ''}
     ${conBotones ? `<div class="fila-btns"><button class="btn" data-act="caja-editar" data-d="${c.dia}">✏️ Anotar caja</button>
-      <button class="btn pri" data-act="caja-resumen" data-d="${c.dia}">📋 Resumen</button></div>` : ''}
+      <button class="btn pri" data-act="caja-resumen" data-d="${c.dia}">📋 Resumen</button></div>
+      <button class="btn agregar" style="margin-top:8px" data-act="ahorro-nuevo" data-d="${c.dia}" data-mov="pasar">🐷 Pasar a ahorros</button>` : ''}
   </div>`;
 }
 const horaDe = ms => ms ? new Date(ms).toLocaleTimeString('es-PE', {hour: '2-digit', minute: '2-digit'}) : '';
@@ -522,6 +545,7 @@ function descMov(r) {
   if (r.tipo === 'compra') return (r.pago === 'credito' ? 'Compra a crédito' : 'Compra') + (r.persona ? ' · ' + r.persona : '') + (it ? ' · ' + it : '');
   if (r.tipo === 'cobro') return 'Cobro · ' + r.persona;
   if (r.tipo === 'pago') return 'Pago a ' + r.persona;
+  if (r.tipo === 'ahorro') return (r.mov === 'sacar' ? 'Saqué de ahorros' : 'Pasé a ahorros') + (r.trasCierre ? ' (después de contar)' : '');
   return 'Gasto · ' + (r.concepto || 'Otros');
 }
 function abrirResumenCaja(d) {
@@ -546,11 +570,14 @@ function abrirResumenCaja(d) {
 }
 function textoResumenCaja(d) {
   const c = cajaDelDia(d), L = [`*Resumen del día · ${fechaLarga(d)}*`, '', `💵 Empecé con: ${soles(c.inicial)}`, `➕ Entró: ${soles(c.entra)}`];
-  [['Ventas al contado', c.det.ventas], ['Cobros de fiados', c.det.cobros]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
+  [['Ventas al contado', c.det.ventas], ['Cobros de fiados', c.det.cobros], ['Sacado de ahorros', c.det.deAhorro]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
   L.push(`➖ Salió: ${soles(c.sale)}`);
-  [['Compras', c.det.compras], ['Gastos', c.det.gastos], ['Pagos a proveedores', c.det.pagos]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
+  [['Compras', c.det.compras], ['Gastos', c.det.gastos], ['Pagos a proveedores', c.det.pagos], ['Pasado a ahorros', c.det.ahorro]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
   L.push(`💰 Debería haber al cerrar: ${soles(c.esperado)}`);
   if (c.contado !== null) L.push(`🧮 Contado: ${soles(c.contado)}${Math.abs(c.dif) < 0.005 ? ' (cuadra ✓)' : c.dif > 0 ? ` (sobran ${soles(c.dif)})` : ` (faltan ${soles(-c.dif)})`}`);
+  if (c.tras > 0.004) L.push(`🐷 Pasé a ahorros: ${soles(c.tras)}`);
+  if (c.trasSacar > 0.004) L.push(`↩️ Saqué de ahorros: ${soles(c.trasSacar)}`);
+  if (c.tras > 0.004 || c.trasSacar > 0.004) L.push(`💵 Queda en caja: ${soles(c.final)}`);
   if (c.det.fiados > 0.004) L.push(`📒 Fiado del día: ${soles(c.det.fiados)}`);
   if (c.det.creditos > 0.004) L.push(`🚚 Compras a crédito: ${soles(c.det.creditos)}`);
   return L.join('\n');
@@ -618,6 +645,7 @@ function vCuentas() {
   const enLista = new Set(lista.map(c => c.k));
   const otros = (cobrar ? otrosClientes() : proveedoresResumen()).filter(x => !enLista.has(x.k));
   return `${cabecera('Cuentas', cobrar ? 'Me deben' : 'Debo a proveedores')}
+  <button class="ahorro-card" data-act="ahorros"><span>🐷 Mis ahorros<small>Plata separada de la caja</small></span><b>${soles(saldoAhorros())}</b><i>›</i></button>
   <div class="seg" style="margin-bottom:12px">
     <button class="${cobrar ? 'on' : ''}" data-act="cuentas-tab" data-v="cobrar">Me deben (clientes)</button>
     <button class="${!cobrar ? 'on' : ''}" data-act="cuentas-tab" data-v="pagar">Debo (proveedores)</button>
@@ -702,6 +730,7 @@ function vReportes() {
     ${kpi('Ganancia aproximada', o.resultado, 'Ventas − compras − gastos', o.resultado < 0 ? 'neg' : '')}
     ${kpi('Dinero que entró y salió', o.caja, `Cobré deudas ${soles(o.cobros)} · Pagué a proveedores ${soles(o.pagos)}`, 'ancho' + (o.caja < 0 ? ' neg' : ''))}
   </section>
+  ${o.ahorro || o.deAhorro ? `<section class="kpis">${kpi('🐷 Pasado a ahorros', r2(o.ahorro - o.deAhorro), `Pasé ${soles(o.ahorro)} · Saqué ${soles(o.deAhorro)} · No es gasto, no baja la ganancia`, 'ancho')}</section>` : ''}
   ${barras}${tablaCats}${tablaProd}${tablaGastos}
   ${!prods.length && !o.gastos ? '<div class="vacio" style="margin-top:12px">No hay registros en estas fechas.</div>' : ''}
   <div class="fila-btns"><button class="btn" data-act="exportar" data-rango="1">📤 Exportar estas fechas a Excel</button></div>`;
@@ -741,6 +770,50 @@ function vAjustes() {
 }
 
 /* ================= Ventana inferior (hoja) ================= */
+/* ================= Ahorros =================
+   Pasar plata de la caja a la cuenta de ahorros (o sacarla de vuelta). No es gasto: la ganancia no cambia. */
+const saldoAhorros = () => r2(activos().filter(r => r.tipo === 'ahorro').reduce((a, r) => a + (r.mov === 'sacar' ? -1 : 1) * totalRec(r), 0));
+function abrirAhorros() {
+  const recs = activos().filter(r => r.tipo === 'ahorro').sort(ordenDesc), h = hoyISO();
+  abrirHoja(`${cabHoja('🐷 Mis ahorros')}
+    <div class="saldo-grande"><span>Tengo ahorrado</span><b style="color:var(--pos)">${soles(saldoAhorros())}</b>
+      <span>${recs.length ? `Última vez: ${fechaLarga(recs[0].fecha)}` : 'Todavía no pasaste plata a ahorros'}</span></div>
+    <div class="fila-btns"><button class="btn" data-act="ahorro-nuevo" data-d="${h}" data-mov="sacar">↩️ Sacar de ahorros</button>
+      <button class="btn pri" data-act="ahorro-nuevo" data-d="${h}" data-mov="pasar">🐷 Pasar a ahorros</button></div>
+    <p class="ayuda">Pasar plata a ahorros no es un gasto: sale de la caja pero no baja la ganancia.</p>
+    ${recs.length ? desplegable('ahorros-hist', '📜 Historial', recs.length, `<div class="lista">${recs.map(filaRec).join('')}</div>`, 'principal', true) : ''}`);
+}
+function abrirAhorro(d, mov, r) {
+  const c = cajaDelDia(d), sacar = mov === 'sacar';
+  const tras = r ? !!r.trasCierre : c.contado !== null;
+  abrirHoja(`${cabHoja(r ? 'Editar ahorro' : sacar ? '↩️ Sacar de ahorros' : '🐷 Pasar a ahorros')}
+    <p class="ayuda" style="margin-top:0;font-weight:600;font-size:15px">${esc(fechaLarga(d))[0].toUpperCase() + fechaLarga(d).slice(1)}</p>
+    ${r ? `<div class="seg" style="margin-bottom:12px"><button class="${!sacar ? 'on' : ''}" data-act="ahorro-tipo" data-mov="pasar">🐷 Pasé a ahorros</button>
+      <button class="${sacar ? 'on' : ''}" data-act="ahorro-tipo" data-mov="sacar">↩️ Saqué de ahorros</button></div>` : ''}
+    <div class="caja-fila"><span>💵 En caja ${tras ? 'al contar' : 'ahora'}</span><b>${soles(c.contado !== null && tras ? c.contado : c.final)}</b></div>
+    <div class="caja-fila"><span>🐷 Tengo ahorrado</span><b>${soles(saldoAhorros())}</b></div>
+    <label class="campo"><span>${sacar ? '¿Cuánto sacas de ahorros? (S/)' : '¿Cuánto pasas a ahorros? (S/)'}</span>
+      <input id="ah-monto" inputmode="decimal" value="${r ? fmtIn(totalRec(r)) : ''}" placeholder="0.00" style="font-size:22px;font-weight:700"></label>
+    <label class="campo"><span>Nota (opcional)</span><input id="ah-nota" value="${r ? esc(r.nota || '') : ''}" placeholder="${sacar ? 'Para pagar a proveedor…' : 'Depósito en el banco…'}"></label>
+    ${tras ? `<p class="ayuda">Ya contaste la caja de este día: lo que ${sacar ? 'saques' : 'pases'} se ${sacar ? 'suma a' : 'resta de'} lo que queda en caja y el cuadre no cambia.</p>` : ''}
+    <button class="btn pri" style="width:100%" data-act="ahorro-guardar" data-d="${d}" data-mov="${sacar ? 'sacar' : 'pasar'}" ${r ? `data-id="${esc(r.id)}"` : ''}>Guardar</button>
+    ${r ? `<div class="fila-btns"><button class="btn peligro" data-act="ahorro-borrar" data-id="${esc(r.id)}">Borrar</button></div>` : ''}`);
+}
+function guardarAhorro(d) {
+  const monto = r2(num($('#ah-monto').value)), nota = $('#ah-nota').value.trim();
+  if (!(monto > 0)) { toast('Escribe cuánto'); return; }
+  const r = d.id ? S.recs.get(d.id) : null, sacar = d.mov === 'sacar';
+  const saldo = r2(saldoAhorros() - (r ? (r.mov === 'sacar' ? -1 : 1) * totalRec(r) : 0));
+  if (sacar && monto > saldo + 0.004) { toast(`Solo tienes ${soles(saldo)} en ahorros`, 3000); return; }
+  // No se puede pasar a ahorros más plata de la que hay en la caja ese día.
+  const enCaja = r2(cajaDelDia(d.d).final + (r && r.fecha === d.d ? (r.mov === 'sacar' ? -1 : 1) * totalRec(r) : 0));
+  if (!sacar && monto > enCaja + 0.004) { toast(`Solo hay ${soles(Math.max(0, enCaja))} en la caja`, 3000); return; }
+  const tras = r ? !!r.trasCierre : cajaDelDia(d.d).contado !== null;
+  saveRec({...(r || {id: uid(), fecha: d.d, persona: ''}), tipo: 'ahorro', mov: sacar ? 'sacar' : 'pasar', monto, nota,
+    concepto: sacar ? 'Saqué de ahorros' : 'Pasé a ahorros', trasCierre: tras});
+  cerrarHoja(); toast(sacar ? `Sacaste ${soles(monto)} de ahorros ✓` : `Pasaste ${soles(monto)} a ahorros 🐷`);
+}
+
 function abrirHoja(inner) {
   const h = $('#hoja');
   h.innerHTML = `<div class="hoja-cont">${inner}</div>`;
@@ -1433,7 +1506,12 @@ async function sincronizar(manual) {
 const ACC = {
   nav: d => { S.view = d.v; if (d.v === 'movs' && !S._diaFijado) S.dia = hoyISO(); render(); scrollTo(0, 0); },
   nuevo: d => { const dr = nuevoDraft(d.t); if (d.persona) dr.persona = d.persona; abrirForm(dr); },
-  editar: d => { const r = S.recs.get(d.id); if (r) abrirForm(r); },
+  editar: d => { const r = S.recs.get(d.id); if (!r) return; if (r.tipo === 'ahorro') abrirAhorro(r.fecha, r.mov, r); else abrirForm(r); },
+  ahorros: () => abrirAhorros(),
+  'ahorro-nuevo': d => abrirAhorro(d.d || hoyISO(), d.mov),
+  'ahorro-tipo': (d, el) => { $$('[data-act=ahorro-tipo]').forEach(b => b.classList.toggle('on', b === el)); const g = $('[data-act=ahorro-guardar]'); if (g) g.dataset.mov = d.mov; },
+  'ahorro-guardar': d => guardarAhorro(d),
+  'ahorro-borrar': d => { const r = S.recs.get(d.id); if (r) { saveRec({...r, del: true}); cerrarHoja(); toast('Borrado'); } },
   cerrar: () => cerrarHoja(),
   voz: d => abrirAsistente({nombre: d.persona, rol: d.rol}),
   'w-mic': () => escucharAsistente(),
