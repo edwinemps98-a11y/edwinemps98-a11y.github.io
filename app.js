@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.9.3';
+const VERSION = '1.9.4';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1375,14 +1375,18 @@ async function restaurar(file) {
     const j = JSON.parse(await file.text());
     const regs = Array.isArray(j) ? j : j.registros;
     if (!Array.isArray(regs)) throw new Error('formato');
-    let n = 0; const cambios = [];
+    let n = 0, igual = 0; const cambios = [], ahora = Date.now();
     for (const r of regs) {
       if (!r || !r.id || !r.tipo) continue;
       const cur = S.recs.get(r.id);
-      if (!cur || (r.act || 0) > (cur.act || 0)) { const x = {...r, pend: 1}; S.recs.set(r.id, x); cambios.push(x); n++; }
+      /* Los datos de ejemplo siempre reemplazan a los anteriores (aunque se hayan borrado). */
+      const demo = r.demo && (!cur || cur.demo);
+      if (!cur || demo || (r.act || 0) > (cur.act || 0)) {
+        const x = {...r, pend: 1, ...(demo && cur ? {act: ahora} : {})}; S.recs.set(r.id, x); cambios.push(x); n++;
+      } else igual++;
     }
     await DB.putMany(cambios); render(); programarSync();
-    toast(`Copia restaurada: ${n} registros`);
+    toast(`Copia restaurada: ${n} registros` + (igual ? ` (${igual} ya estaban)` : ''), 3500);
   } catch (e) { toast('Ese archivo no es una copia válida del cuaderno', 3500); }
 }
 
