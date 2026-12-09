@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -136,6 +136,26 @@ function resumen(a, b) {
    "Al empezar" se toma del cierre del día anterior, salvo que se escriba a mano.
    Cada día con caja anotada se guarda como registro {id:'caja-AAAA-MM-DD', tipo:'caja', inicial, contado}. */
 const gastoDifCaja = d => activos().find(r => r.tipo === 'gasto' && r.origen === 'caja-dif' && r.fecha === d);
+/* Ventas al contado calculadas al cerrar la caja (lo que sobra al contar = lo que se vendió sin anotar). */
+const ventasDiaRec = d => activos().find(r => r.tipo === 'venta' && r.origen === 'caja-ventas' && r.fecha === d);
+function anotarVentasDia(d) {
+  const c = cajaDelDia(d);
+  if (!(c.dif > 0.004)) return 0;
+  const v = ventasDiaRec(d);
+  const total = r2((v ? totalRec(v) : 0) + c.dif);
+  const item = {pid: 'ventas-dia', p: 'Ventas del día', cat: 'Otro', u: 'und', cant: '', precio: '', total};
+  saveRec(v ? {...v, items: [item]} : {id: uid(), tipo: 'venta', fecha: d, persona: '', pago: 'contado', items: [item], origen: 'caja-ventas',
+    nota: 'Calculado al cerrar la caja', creado: d === hoyISO() ? Date.now() : parseISO(d).getTime() + 20 * 3600e3});
+  return c.dif;
+}
+function preguntarVentasDia(d, dif) {
+  abrirHoja(`${cabHoja('Cierre de caja')}
+    <div class="saldo-grande"><span>Sobran</span><b style="color:var(--pos)">${soles(dif)}</b>
+      <span>más de lo que debería haber según lo anotado</span></div>
+    <p class="ayuda" style="font-size:15px">Si no anotaste las ventas al contado de este día, esta plata es lo que vendiste. ¿La anoto como <b>ventas del día</b>?</p>
+    <button class="btn pri" data-act="caja-ventas" data-d="${d}">🍗 Sí, anotar ${soles(dif)} como ventas</button>
+    <div class="fila-btns"><button class="btn" data-act="cerrar">No, dejarlo así</button></div>`);
+}
 const cajaRec = d => { const r = S.recs.get('caja-' + d); return r && !r.del ? r : null; };
 const tieneValor = v => v !== null && v !== undefined && v !== '';
 function efectoCaja(r) {
@@ -354,8 +374,11 @@ const detTxt = pares => pares.filter(([, v]) => v > 0.004).map(([t, v]) => `${t}
 function htmlDifCaja(c) {
   if (c.contado === null) return '';
   const d = c.dif, txt = Math.abs(d) < 0.005 ? '✓ Cuadra exacto' : d > 0 ? `Sobran ${soles(d)}` : `Faltan ${soles(-d)}`;
+  const v = ventasDiaRec(c.dia);
   return `<div class="caja-fila"><span>🧮 Contado al cerrar</span><b>${soles(c.contado)}</b></div>
-    <div class="caja-dif ${Math.abs(d) < 0.005 ? 'ok' : d > 0 ? 'sobra' : 'falta'}">${txt}</div>`;
+    <div class="caja-dif ${Math.abs(d) < 0.005 ? 'ok' : d > 0 ? 'sobra' : 'falta'}">${txt}</div>
+    ${d > 0.004 ? `<button class="btn agregar" style="margin-top:8px" data-act="caja-ventas" data-d="${c.dia}">🍗 Anotar ${soles(d)} como ventas del día</button>` : ''}
+    ${v ? `<p class="ayuda">Incluye ${soles(totalRec(v))} de ventas del día calculadas al contar la caja.</p>` : ''}`;
 }
 function notaInicio(c) {
   const g = gastoDifCaja(c.dia);
@@ -383,6 +406,7 @@ function htmlCaja(c, conBotones) {
 const horaDe = ms => ms ? new Date(ms).toLocaleTimeString('es-PE', {hour: '2-digit', minute: '2-digit'}) : '';
 function descMov(r) {
   const it = r.items ? r.items.map(i => `${num(i.cant) ? fmtCant(i.cant) + ' ' + i.u + ' ' : ''}${i.p}`).join(', ') : '';
+  if (r.origen === 'caja-ventas') return 'Ventas del día (calculadas al contar la caja)';
   if (r.tipo === 'venta') return (r.pago === 'credito' ? 'Fiado' : 'Venta') + (r.persona ? ' · ' + r.persona : '') + (it ? ' · ' + it : '');
   if (r.tipo === 'compra') return (r.pago === 'credito' ? 'Compra a crédito' : 'Compra') + (r.persona ? ' · ' + r.persona : '') + (it ? ' · ' + it : '');
   if (r.tipo === 'cobro') return 'Cobro · ' + r.persona;
@@ -430,7 +454,7 @@ function abrirEditarCaja(d) {
     <p class="ayuda">Si lo dejas vacío se usa lo que quedó el día anterior: <b>${soles(ant)}</b>. Si hay menos, la diferencia se anota como gasto «Otros» (puedes cambiarle el nombre).</p>
     <label class="campo"><span>🧮 Dinero contado al cerrar (S/)</span>
       <input id="caja-contado" inputmode="decimal" value="${c.contado === null ? '' : fmtIn(c.contado) || '0'}" placeholder="Debería haber ${soles(c.esperado)}" style="font-size:22px;font-weight:700"></label>
-    <p class="ayuda">Opcional. Al contar la plata al final del día, la app te dice si sobra o falta. Lo contado será el inicio del día siguiente.</p>
+    <p class="ayuda">Al contar la plata al final del día, la app te dice si sobra o falta. Si sobra porque no anotaste las ventas al contado, te ofrece anotarlas. Lo contado será el inicio del día siguiente.</p>
     <button class="btn pri" data-act="caja-guardar" data-d="${d}">✓ Guardar</button>`);
 }
 
@@ -1367,7 +1391,16 @@ const ACC = {
     if (gastoId) {
       abrirForm(S.recs.get(gastoId), '', `Al empezar había ${soles(ant - falta)} y el día anterior cerró con ${soles(ant)}. La diferencia de ${soles(falta)} se anotó como gasto. Cámbiale el nombre si sabes en qué se usó.`);
       setTimeout(() => { const i = $('[data-f=concepto]'); if (i) { i.focus(); i.select(); } }, 80);
-    } else { cerrarHoja(); toast('Caja guardada ✓'); }
+    } else {
+      const c2 = cajaDelDia(d.d);
+      if (c2.dif !== null && c2.dif > 0.004) preguntarVentasDia(d.d, c2.dif);
+      else { cerrarHoja(); toast('Caja guardada ✓'); }
+    }
+  },
+  'caja-ventas': d => {
+    const n = anotarVentasDia(d.d);
+    if (!$('#hoja').hidden) cerrarHoja();
+    if (n) toast(`Ventas del día anotadas: ${soles(n)} ✓`);
   },
   'caja-whatsapp': async d => {
     const txt = textoResumenCaja(d.d);
