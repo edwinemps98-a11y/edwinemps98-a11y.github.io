@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.10.3';
+const VERSION = '1.10.4';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -642,13 +642,18 @@ function filaProveedor(p) {
     <span class="monto-col"><b class="monto num" style="color:${debe ? 'var(--compra)' : 'var(--pos)'}">${debe ? soles(p.saldo) : 'Al día'}</b>${debe ? '<small>le debes</small>' : ''}</span></button>`;
 }
 
+/* Orden alfabético por nombre, sin contar Sra., Sr., Don, Doña… (no cambia cuando alguien paga o su deuda cambia). */
+const claveNombre = n => norm(n || '').replace(/^(sra|sr|srta|don|dona|senora|senor|senorita)\.?\s+/, '');
+const porNombre = (a, b) => claveNombre(a.nombre).localeCompare(claveNombre(b.nombre), 'es') || a.nombre.localeCompare(b.nombre, 'es');
 function vCuentas() {
   const clase = S.cuentasTab, cobrar = clase === 'cobrar';
   const todas = cuentas(clase), lista = todas.filter(c => Math.abs(c.saldo) > 0.004);
   const total = r2(lista.reduce((a, c) => a + Math.max(0, c.saldo), 0));
-  const filas = lista.map(c => filaCuenta(c, clase)).join('');
   const enLista = new Set(lista.map(c => c.k));
   const otros = (cobrar ? otrosClientes() : proveedoresResumen()).filter(x => !enLista.has(x.k));
+  // Una sola lista en orden alfabético: los que deben y los que están al día, mezclados.
+  const todos = [...lista.map(c => ({c, debe: true})), ...otros.map(c => ({c, debe: false}))].sort((x, y) => porNombre(x.c, y.c));
+  const filas = todos.map(({c, debe}) => debe || cobrar ? filaCuenta(c, clase) : filaProveedor(c)).join('');
   return `${cabecera('Cuentas', cobrar ? 'Me deben' : 'Debo a proveedores')}
   <button class="ahorro-card" data-act="ahorros"><span>🐷 Mis ahorros<small>Plata separada de la caja</small></span><b>${soles(saldoAhorros())}</b><i>›</i></button>
   <div class="seg" style="margin-bottom:12px">
@@ -659,9 +664,8 @@ function vCuentas() {
     <span>${lista.length} ${lista.length === 1 ? 'persona' : 'personas'}${otros.length ? ` · ${otros.length} al día` : ''}</span>
     ${!cobrar && lista.length ? (() => { const t = lista.map(compradoPagado).reduce((a, x) => ({comprado: a.comprado + x.comprado, pagado: a.pagado + x.pagado}), {comprado: 0, pagado: 0});
       return `<span style="display:block;margin-top:4px">Compré ${soles(t.comprado)} − Pagué ${soles(t.pagado)}</span>`; })() : ''}</div>
-  ${lista.length ? `<div class="lista">${filas}</div>` : `<div class="vacio">${cobrar ? 'Nadie te debe. 🎉<br>Los fiados aparecerán aquí.' : 'No debes nada a proveedores.'}</div>`}
-  ${otros.length ? `<h2 class="sec">${cobrar ? 'Otros clientes' : 'Otros proveedores'} <span>${otros.length}</span></h2>
-    <div class="lista">${otros.map(x => cobrar ? filaCuenta(x, 'cobrar') : filaProveedor(x)).join('')}</div>` : ''}
+  ${todos.length ? `<h2 class="sec">${cobrar ? 'Clientes' : 'Proveedores'} <span>${todos.length}</span></h2><div class="lista">${filas}</div>`
+    : `<div class="vacio">${cobrar ? 'Todavía no hay clientes.<br>Los fiados aparecerán aquí.' : 'Todavía no hay proveedores.'}</div>`}
   <button class="btn agregar" data-act="persona-nueva" data-rol="${cobrar ? 'cliente' : 'proveedor'}">➕ Agregar ${cobrar ? 'cliente' : 'proveedor'}</button>
   <div class="fila-btns">
     ${cobrar ? `<button class="btn" data-act="nuevo" data-t="fiado">📒 Nuevo fiado</button><button class="btn pri" data-act="nuevo" data-t="cobro">💰 Cobrar</button>`
