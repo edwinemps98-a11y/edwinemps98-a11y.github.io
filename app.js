@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -306,15 +306,13 @@ function panelInicio(recs) {
   if (t === 'clientes') {
     const total = r2(deudores.reduce((a, c) => a + c.saldo, 0));
     cuerpo = `<div class="panel-total"><span>Te deben en total</span><b style="color:var(--fiado)">${soles(total)}</b></div>
-      ${deudores.length ? `<div class="lista">${deudores.map(c => filaCuenta(c, 'cobrar')).join('')}</div>` : '<div class="vacio">Nadie te debe. 🎉<br>Los clientes con fiado aparecerán aquí.</div>'}
-      <div class="fila-btns"><button class="btn" data-act="nuevo" data-t="fiado">📒 Nuevo fiado</button><button class="btn pri" data-act="nuevo" data-t="cobro">💰 Cobrar</button></div>`;
+      ${deudores.length ? `<div class="lista">${deudores.map(c => filaCuenta(c, 'cobrar')).join('')}</div>` : '<div class="vacio">Nadie te debe. 🎉<br>Los clientes con fiado aparecerán aquí.</div>'}`;
   } else if (t === 'proveedores') {
     const debo = r2(provs.reduce((a, p) => a + Math.max(0, p.saldo), 0));
     const mes = r2(provs.reduce((a, p) => a + p.comprasMes, 0));
     cuerpo = `<div class="panel-total doble"><div><span>Debes en total</span><b style="color:var(--compra)">${soles(debo)}</b></div>
       <div><span>Compras este mes</span><b>${soles(mes)}</b></div></div>
-      ${provs.length ? `<div class="lista">${provs.map(filaProveedor).join('')}</div>` : '<div class="vacio">Todavía no hay compras a proveedores.<br>Aparecerán aquí al registrar una compra.</div>'}
-      <div class="fila-btns"><button class="btn" data-act="nuevo" data-t="compra">🚚 Compra</button><button class="btn pri" data-act="nuevo" data-t="pago">🤝 Pagar</button></div>`;
+      ${provs.length ? `<div class="lista">${provs.map(filaProveedor).join('')}</div>` : '<div class="vacio">Todavía no hay compras a proveedores.<br>Aparecerán aquí al registrar una compra.</div>'}`;
   } else {
     cuerpo = listaRecs(recs, 'Todavía no hay registros hoy.<br>Toca «Hablar para registrar» para anotar.');
   }
