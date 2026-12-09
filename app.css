@@ -192,3 +192,19 @@ nav button.on{color:var(--pri);font-weight:800}
 .caja-dif.falta{background:#fdecea;color:var(--neg)}
 .t.mov tr[data-act]{cursor:pointer}
 .t.mov td small{white-space:normal;max-width:210px}
+
+/* Panel de Inicio (3 pestañas) */
+.panel-tabs{margin-top:20px;position:sticky;top:0;z-index:3}
+.panel-tabs button{font-size:14px;padding:11px 2px;line-height:1.2}
+.cuenta-tab{display:inline-block;min-width:20px;padding:1px 6px;border-radius:99px;background:#efe7dc;color:var(--sub);font-size:12px;font-weight:800}
+.panel-tabs button.on .cuenta-tab{background:rgba(255,255,255,.22);color:#fff}
+.panel-cuerpo{margin-top:10px}
+.panel-total{display:flex;justify-content:space-between;align-items:baseline;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.panel-total span{color:var(--sub);font-weight:600;font-size:14px}
+.panel-total b{font-size:22px;font-variant-numeric:tabular-nums}
+.panel-total.doble{gap:10px}
+.panel-total.doble>div{flex:1}
+.panel-total.doble span{display:block}
+.avatar.prov{background:#e3ecf7;color:var(--compra)}
+.monto-col{text-align:right;flex-shrink:0}
+.monto-col small{display:block;color:var(--sub);font-size:12px}

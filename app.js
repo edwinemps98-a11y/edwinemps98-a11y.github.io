@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -62,7 +62,7 @@ const DB = {
 const S = {
   recs: new Map(),
   cfg: {autor: '', syncUrl: '', syncKey: '', lastSts: 0, lastSyncAt: 0},
-  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null,
+  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', inicioTab: 'movs', periodo: 'semana', rango: null,
   syncEstado: 'idle', syncError: '', instalable: null,
 };
 const guardarCfg = () => DB.set('cfg', S.cfg);
@@ -296,8 +296,33 @@ function vInicio() {
   <section class="acciones">
     ${ACCIONES.map(([t, b, s, i]) => `<button class="acc ${t}-bg" data-act="nuevo" data-t="${t}"><span class="ico">${i}</span><b>${b}</b><small>${s}</small></button>`).join('')}
   </section>
-  <h2 class="sec">Registros de hoy <span>${recs.length}</span></h2>
-  ${listaRecs(recs, 'Todavía no hay registros hoy.<br>Toca un botón de arriba o habla con el micrófono.')}`;
+  ${panelInicio(recs)}`;
+}
+
+/* Panel de Inicio: movimientos del día, clientes que deben y proveedores. */
+function panelInicio(recs) {
+  const t = S.inicioTab;
+  const deudores = cuentas('cobrar').filter(c => c.saldo > 0.004);
+  const provs = proveedoresResumen();
+  const tab = (v, txt, n) => `<button class="${t === v ? 'on' : ''}" data-act="inicio-tab" data-v="${v}">${txt}${n ? ` <span class="cuenta-tab">${n}</span>` : ''}</button>`;
+  let cuerpo;
+  if (t === 'clientes') {
+    const total = r2(deudores.reduce((a, c) => a + c.saldo, 0));
+    cuerpo = `<div class="panel-total"><span>Te deben en total</span><b style="color:var(--fiado)">${soles(total)}</b></div>
+      ${deudores.length ? `<div class="lista">${deudores.map(c => filaCuenta(c, 'cobrar')).join('')}</div>` : '<div class="vacio">Nadie te debe. 🎉<br>Los clientes con fiado aparecerán aquí.</div>'}
+      <div class="fila-btns"><button class="btn" data-act="nuevo" data-t="fiado">📒 Nuevo fiado</button><button class="btn pri" data-act="nuevo" data-t="cobro">💰 Cobrar</button></div>`;
+  } else if (t === 'proveedores') {
+    const debo = r2(provs.reduce((a, p) => a + Math.max(0, p.saldo), 0));
+    const mes = r2(provs.reduce((a, p) => a + p.comprasMes, 0));
+    cuerpo = `<div class="panel-total doble"><div><span>Debes en total</span><b style="color:var(--compra)">${soles(debo)}</b></div>
+      <div><span>Compras este mes</span><b>${soles(mes)}</b></div></div>
+      ${provs.length ? `<div class="lista">${provs.map(filaProveedor).join('')}</div>` : '<div class="vacio">Todavía no hay compras a proveedores.<br>Aparecerán aquí al registrar una compra.</div>'}
+      <div class="fila-btns"><button class="btn" data-act="nuevo" data-t="compra">🚚 Compra</button><button class="btn pri" data-act="nuevo" data-t="pago">🤝 Pagar</button></div>`;
+  } else {
+    cuerpo = listaRecs(recs, 'Todavía no hay registros hoy.<br>Toca un botón de arriba o habla con el micrófono.');
+  }
+  return `<div class="seg panel-tabs">${tab('movs', 'Movimientos del día', recs.length)}${tab('clientes', 'Clientes', deudores.length)}${tab('proveedores', 'Proveedores', provs.filter(p => p.saldo > 0.004).length)}</div>
+    <div class="panel-cuerpo">${cuerpo}</div>`;
 }
 
 function vMovs() {
@@ -401,19 +426,44 @@ function abrirEditarCaja(d) {
     <button class="btn pri" data-act="caja-guardar" data-d="${d}">✓ Guardar</button>`);
 }
 
+const haceDias = n => n === 0 ? 'hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`;
+function filaCuenta(c, clase) {
+  const cobrar = clase === 'cobrar', dias = c.desde ? diasEntre(c.desde, hoyISO()) : 0;
+  const sub = c.saldo < 0 ? 'Tiene saldo a favor' : c.desde ? `${cobrar ? 'Debe' : 'Le debes'} desde ${fechaCorta(c.desde)} · ${haceDias(dias)}` : '';
+  return `<button class="persona" data-act="cuenta" data-clase="${clase}" data-k="${esc(c.k)}">
+    <span class="avatar">${esc(inicial(c.nombre))}</span>
+    <span style="flex:1;min-width:0"><b>${esc(c.nombre)}</b><small class="${dias > 15 ? 'viejo' : ''}">${sub}</small></span>
+    <b class="monto num" style="color:${c.saldo < 0 ? 'var(--pos)' : cobrar ? 'var(--fiado)' : 'var(--compra)'}">${soles(Math.abs(c.saldo))}</b></button>`;
+}
+/* Todos los proveedores a los que se compró: compras del mes, última compra y cuánto se les debe. */
+function proveedoresResumen() {
+  const mes = hoyISO().slice(0, 7), m = new Map();
+  for (const r of activos()) {
+    if ((r.tipo !== 'compra' && r.tipo !== 'pago') || !r.persona) continue;
+    const k = norm(r.persona);
+    if (!m.has(k)) m.set(k, {k, nombre: r.persona, act: 0, comprasMes: 0, ultima: '', saldo: 0});
+    const p = m.get(k);
+    if (r.act > p.act) { p.act = r.act; p.nombre = r.persona; }
+    if (r.tipo === 'compra') { if (r.fecha.startsWith(mes)) p.comprasMes += totalRec(r); if (r.fecha > p.ultima) p.ultima = r.fecha; }
+  }
+  for (const c of cuentas('pagar')) if (m.has(c.k)) m.get(c.k).saldo = c.saldo;
+  return [...m.values()].map(p => ({...p, comprasMes: r2(p.comprasMes)}))
+    .sort((a, b) => (b.saldo > 0.004) - (a.saldo > 0.004) || b.saldo - a.saldo || b.ultima.localeCompare(a.ultima));
+}
+function filaProveedor(p) {
+  const debe = p.saldo > 0.004;
+  const sub = [p.comprasMes > 0.004 ? `Este mes ${soles(p.comprasMes)}` : '', p.ultima ? `última compra ${fechaCorta(p.ultima)}` : ''].filter(Boolean).join(' · ');
+  return `<button class="persona" data-act="cuenta" data-clase="pagar" data-k="${esc(p.k)}">
+    <span class="avatar prov">${esc(inicial(p.nombre))}</span>
+    <span style="flex:1;min-width:0"><b>${esc(p.nombre)}</b><small>${sub}</small></span>
+    <span class="monto-col"><b class="monto num" style="color:${debe ? 'var(--compra)' : 'var(--pos)'}">${debe ? soles(p.saldo) : 'Al día'}</b>${debe ? '<small>le debes</small>' : ''}</span></button>`;
+}
+
 function vCuentas() {
   const clase = S.cuentasTab, cobrar = clase === 'cobrar';
   const todas = cuentas(clase), lista = todas.filter(c => Math.abs(c.saldo) > 0.004);
   const total = r2(lista.reduce((a, c) => a + Math.max(0, c.saldo), 0));
-  const h = hoyISO();
-  const filas = lista.map(c => {
-    const dias = c.desde ? diasEntre(c.desde, h) : 0;
-    const sub = c.saldo < 0 ? 'Tiene saldo a favor' : c.desde ? `Debe desde ${fechaCorta(c.desde)} · ${dias === 0 ? 'hoy' : dias === 1 ? 'hace 1 día' : `hace ${dias} días`}` : '';
-    return `<button class="persona" data-act="cuenta" data-k="${esc(c.k)}">
-      <span class="avatar">${esc(inicial(c.nombre))}</span>
-      <span style="flex:1;min-width:0"><b>${esc(c.nombre)}</b><small class="${dias > 15 ? 'viejo' : ''}">${sub}</small></span>
-      <b class="monto num" style="color:${c.saldo < 0 ? 'var(--pos)' : cobrar ? 'var(--fiado)' : 'var(--compra)'}">${soles(Math.abs(c.saldo))}</b></button>`;
-  }).join('');
+  const filas = lista.map(c => filaCuenta(c, clase)).join('');
   const alDia = todas.length - lista.length;
   return `${cabecera('Cuentas', cobrar ? 'Me deben' : 'Debo a proveedores')}
   <div class="seg" style="margin-bottom:12px">
@@ -755,21 +805,28 @@ document.addEventListener('change', e => {
 
 /* ================= Detalle de cuenta ================= */
 function abrirCuenta(clase, k) {
-  const c = cuentas(clase).find(x => x.k === k);
-  if (!c) { cerrarHoja(); return; }
   const cobrar = clase === 'cobrar';
-  const movs = [...c.cargos.map(r => ({r, cargo: true})), ...c.abonos.map(r => ({r, cargo: false}))].sort((a, b) => ordenDesc(a.r, b.r));
-  const filas = movs.map(({r, cargo}) => {
+  let c = cuentas(clase).find(x => x.k === k);
+  const contado = cobrar ? [] : activos().filter(r => r.tipo === 'compra' && r.pago !== 'credito' && norm(r.persona) === k);
+  if (!c && contado.length) c = {k, nombre: contado[0].persona, cargos: [], abonos: [], saldo: 0, desde: null};
+  if (!c) { cerrarHoja(); return; }
+  const movs = [...c.cargos.map(r => ({r, cargo: true})), ...c.abonos.map(r => ({r, cargo: false})), ...contado.map(r => ({r, contado: true}))]
+    .sort((a, b) => ordenDesc(a.r, b.r));
+  const filas = movs.map(({r, cargo, contado: cont}) => {
     const det = r.items ? r.items.map(i => `${num(i.cant) ? fmtCant(i.cant) + ' ' + i.u + ' ' : ''}${i.p}`).join(', ') : (r.autor ? `Anotó: ${r.autor}` : 'Abono');
-    return `<button class="rec" data-act="editar" data-id="${esc(r.id)}"><span class="tag ${cargo ? (cobrar ? 'fiado' : 'credito') : (cobrar ? 'cobro' : 'pago')}">${fechaCorta(r.fecha)}</span>
-      <span class="rec-main"><b>${cargo ? (cobrar ? 'Se llevó' : 'Compra') : (cobrar ? 'Pagó' : 'Pagaste')}</b><small>${esc(det)}${r.nota ? ' · ' + esc(r.nota) : ''}</small></span>
-      <span class="monto ${cargo ? 'sal' : 'ent'}">${cargo ? '' : '− '}${soles(totalRec(r))}</span></button>`;
+    const tag = cont ? 'compra' : cargo ? (cobrar ? 'fiado' : 'credito') : (cobrar ? 'cobro' : 'pago');
+    const tit = cont ? 'Compra al contado' : cargo ? (cobrar ? 'Se llevó' : 'Compra a crédito') : (cobrar ? 'Pagó' : 'Pagaste');
+    return `<button class="rec" data-act="editar" data-id="${esc(r.id)}"><span class="tag ${tag}">${fechaCorta(r.fecha)}</span>
+      <span class="rec-main"><b>${tit}</b><small>${esc(det)}${r.nota ? ' · ' + esc(r.nota) : ''}</small></span>
+      <span class="monto ${cargo || cont ? 'sal' : 'ent'}">${cargo || cont ? '' : '− '}${soles(totalRec(r))}</span></button>`;
   }).join('');
+  const comprasMes = cobrar ? 0 : r2([...c.cargos, ...contado].filter(r => r.fecha.startsWith(hoyISO().slice(0, 7))).reduce((a, r) => a + totalRec(r), 0));
   const dias = c.desde ? diasEntre(c.desde, hoyISO()) : 0;
   abrirHoja(`${cabHoja(esc(c.nombre))}
-    <div class="saldo-grande"><span>${c.saldo < 0 ? 'Saldo a favor' : cobrar ? 'Debe' : 'Le debes'}</span>
+    <div class="saldo-grande"><span>${Math.abs(c.saldo) < 0.005 ? 'Al día' : c.saldo < 0 ? 'Saldo a favor' : cobrar ? 'Debe' : 'Le debes'}</span>
       <b style="color:${c.saldo <= 0 ? 'var(--pos)' : cobrar ? 'var(--fiado)' : 'var(--compra)'}">${soles(Math.abs(c.saldo))}</b>
-      <span>${c.desde ? `Desde el ${fechaLarga(c.desde)} (${dias === 0 ? 'hoy' : dias === 1 ? 'hace 1 día' : `hace ${dias} días`})` : 'Está al día'}</span></div>
+      <span>${c.desde ? `Desde el ${fechaLarga(c.desde)} (${haceDias(dias)})` : 'Está al día'}</span>
+      ${!cobrar ? `<span style="display:block;margin-top:4px">Compras este mes: <b style="display:inline;font-size:15px">${soles(comprasMes)}</b></span>` : ''}</div>
     <div class="fila-btns">
       <button class="btn" data-act="nuevo" data-t="${cobrar ? 'fiado' : 'compra'}" data-persona="${esc(c.nombre)}">${cobrar ? '📒 Nuevo fiado' : '🚚 Nueva compra'}</button>
       <button class="btn pri" data-act="nuevo" data-t="${cobrar ? 'cobro' : 'pago'}" data-persona="${esc(c.nombre)}">${cobrar ? '💰 Cobrar' : '🤝 Pagar'}</button></div>
@@ -939,7 +996,8 @@ const ACC = {
   },
   dia: d => { const n = addDays(S.dia, +d.n); if (n <= hoyISO()) { S.dia = n; render(); } },
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
-  cuenta: d => abrirCuenta(S.cuentasTab, d.k),
+  cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
+  'inicio-tab': d => { S.inicioTab = d.v; render(); },
   whatsapp: d => { const c = cuentas('cobrar').find(x => x.k === d.k); if (c) open('https://wa.me/?text=' + encodeURIComponent(mensajeDeuda(c)), '_blank'); },
   periodo: d => { if (d.p === 'otro' && S.periodo !== 'otro') S.rango = rangoPeriodo(S.periodo); S.periodo = d.p; render(); },
   exportar: d => {
