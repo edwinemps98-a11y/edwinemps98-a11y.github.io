@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.7.1';
+const VERSION = '1.7.2';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -355,8 +355,10 @@ function panelInicio(recs) {
 const GRUPOS_MOVS = [['🚚 Proveedores', r => r.tipo === 'compra' || r.tipo === 'pago'], ['👥 Clientes', r => r.tipo === 'venta' || r.tipo === 'cobro'],
   ['🧾 Gastos', r => r.tipo === 'gasto']];
 /* Lista desplegable: se abre o cierra tocando el título; la app recuerda cómo la dejaste. */
-const desplegable = (k, titulo, n, cuerpo, cls = '') =>
-  `<details class="desp ${cls}" data-k="${k}" ${S.cerrados[k] ? '' : 'open'}><summary><span class="desp-tit">${titulo}</span><span class="desp-n">${n}</span><span class="desp-flecha">▾</span></summary>${cuerpo}</details>`;
+const desplegable = (k, titulo, n, cuerpo, cls = '', abierta = true, extra = '') => {
+  const open = k in S.cerrados ? !S.cerrados[k] : abierta;
+  return `<details class="desp ${cls}" data-k="${k}" ${open ? 'open' : ''}><summary><span class="desp-tit">${titulo}</span>${extra}<span class="desp-n">${n}</span><span class="desp-flecha">▾</span></summary>${cuerpo}</details>`;
+};
 document.addEventListener('toggle', e => { const el = e.target; if (el.matches && el.matches('details.desp[data-k]')) S.cerrados[el.dataset.k] = !el.open; }, true);
 
 function vMovs() {
@@ -370,7 +372,9 @@ function vMovs() {
   </div>
   ${htmlCaja(cajaDelDia(d), true)}
   ${desplegable('cuaderno-movs', 'Movimientos del día', recs.length, recs.length
-    ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f); return rs.length ? desplegable('cuaderno-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub') : ''; }).join('')
+    ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f); if (!rs.length) return '';
+        const tot = r2(rs.reduce((a, r) => a + totalRec(r), 0));
+        return desplegable('cuaderno-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub', false, `<b class="desp-tot">${soles(tot)}</b>`); }).join('')
     : '<div class="vacio">No hay registros este día.</div>', 'principal')}
   <h2 class="sec">Agregar en este día</h2>
   <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}</div>`;
@@ -1440,7 +1444,12 @@ addEventListener('appinstalled', () => { S.instalable = null; render(); });
     <label class="campo"><span>¿Quién usa este celular?</span><input id="b-autor" placeholder="Ej.: Mamá" autocapitalize="words"></label>
     <button class="btn pri" data-act="bienvenida-ok">Empezar</button>`);
   // En el celular el service worker permite abrir la app sin internet; en pruebas locales se omite para ver siempre lo último.
-  if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+    // Cuando llega una versión nueva, recargar una vez para verla de inmediato.
+    const habia = !!navigator.serviceWorker.controller; let recargado = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !recargado) { recargado = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => r.update()).catch(() => {});
+  }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   sincronizar();
   setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);

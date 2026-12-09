@@ -1,10 +1,11 @@
 /* Service worker: permite abrir la app sin internet. */
-const CACHE = 'cuaderno-puesto-v1.7.1';
+const CACHE = 'cuaderno-puesto-v1.7.2';
 const ARCHIVOS = ['./', 'index.html', 'app.css', 'app.js', 'voz.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/icon-180.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+  // cache:'reload' evita copiar archivos viejos que el celular tenga en memoria
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS.map(u => new Request(u, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
