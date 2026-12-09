@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.3.2';
+const VERSION = '1.4.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -695,7 +695,7 @@ function htmlForm() {
     <label class="campo"><span>Nota (opcional)</span><input data-f="nota" value="${esc(d.nota || '')}" placeholder="Ej.: pagará el sábado"></label>
     <p class="error" id="form-error"></p>
     <button class="btn pri" data-act="guardar">✓ Guardar</button>
-    <div class="fila-btns">${d._escuchado ? '<button class="btn" data-act="voz">🎤 Repetir</button>' : ''}
+    <div class="fila-btns">${d._escuchado ? '<button class="btn" data-act="voz-repetir">🎤 Repetir</button>' : ''}
       ${!nuevo ? '<button class="btn peligro" data-act="eliminar">Eliminar</button>' : ''}</div>`;
   setTimeout(actualizarSaldoInfo, 0);
   return h;
@@ -822,6 +822,7 @@ function abrirCuenta(clase, k) {
       <b style="color:${c.saldo <= 0 ? 'var(--pos)' : cobrar ? 'var(--fiado)' : 'var(--compra)'}">${soles(Math.abs(c.saldo))}</b>
       <span>${c.desde ? `Desde el ${fechaLarga(c.desde)} (${haceDias(dias)})` : 'Está al día'}</span>
       ${!cobrar ? `<span style="display:block;margin-top:4px">Compras este mes: <b style="display:inline;font-size:15px">${soles(comprasMes)}</b></span>` : ''}</div>
+    <button class="voz-btn" style="margin:0 0 2px" data-act="voz" data-persona="${esc(c.nombre)}" data-rol="${cobrar ? 'cliente' : 'proveedor'}"><span>🎤</span> Hablar para registrar</button>
     <div class="fila-btns">
       <button class="btn" data-act="nuevo" data-t="${cobrar ? 'fiado' : 'compra'}" data-persona="${esc(c.nombre)}">${cobrar ? '📒 Nuevo fiado' : '🚚 Nueva compra'}</button>
       <button class="btn pri" data-act="nuevo" data-t="${cobrar ? 'cobro' : 'pago'}" data-persona="${esc(c.nombre)}">${cobrar ? '💰 Cobrar' : '🤝 Pagar'}</button></div>
@@ -857,19 +858,24 @@ function abrirProducto(id) {
 }
 
 /* ================= Voz ================= */
-let detenerVoz = null;
-function abrirVoz() {
-  abrirHoja(`${cabHoja('Hablar para registrar')}
+let detenerVoz = null, vozPara = null;   // vozPara: {nombre, rol} cuando se habla desde el detalle de una persona
+const EJEMPLOS_VOZ = {
+  general: ['Vendí 2 kilos de pechuga a 12 soles', 'Fiado a la señora Rosa, 1 kilo de bistec por 28 soles y medio kilo de molida',
+    'La señora Rosa me pagó 20 soles', 'Compré 30 kilos de pollo entero a 8.50 a Juan, a crédito', 'Gasté 5 soles en bolsas'],
+  cliente: ['Se llevó 1 kilo de bistec a 28 y medio kilo de molida', 'Pagó 20 soles', 'Pagó todo', 'Vendí 2 kilos de pechuga al contado'],
+  proveedor: ['Compré 30 kilos de pollo entero a 8.50 a crédito', 'Le pagué 200 soles', 'Le pagué todo', 'Compré 10 kilos de bistec a 22 al contado'],
+};
+function abrirVoz(para) {
+  vozPara = para && para.nombre ? para : null;
+  const ej = EJEMPLOS_VOZ[vozPara ? vozPara.rol : 'general'];
+  abrirHoja(`${cabHoja(vozPara ? `Hablar · ${esc(vozPara.nombre)}` : 'Hablar para registrar')}
+    ${vozPara ? `<p class="ayuda" style="margin-top:0">Todo lo que digas se anotará ${vozPara.rol === 'cliente' ? 'a la cuenta de' : 'con el proveedor'} <b>${esc(vozPara.nombre)}</b>.</p>` : ''}
     <button class="mic" id="mic" data-act="voz-escuchar" aria-label="Escuchar">🎤</button>
     <p class="ayuda" id="voz-estado" style="text-align:center;font-weight:600">${Voz.soportado ? 'Toca el micrófono y habla' : 'Escribe o usa el micrófono de tu teclado 🎤'}</p>
     <label class="campo"><textarea id="voz-texto" placeholder="Lo que digas aparecerá aquí. También puedes escribirlo."></textarea></label>
     <button class="btn pri" data-act="voz-continuar">Continuar ›</button>
     <div class="ejemplos" style="margin-top:14px"><b>Puedes decir, por ejemplo:</b>
-      <p>“Vendí 2 kilos de pechuga a 12 soles”</p>
-      <p>“Fiado a la señora Rosa, 1 kilo de bistec por 28 soles y medio kilo de molida”</p>
-      <p>“La señora Rosa me pagó 20 soles”</p>
-      <p>“Compré 30 kilos de pollo entero a 8.50 a Juan, a crédito”</p>
-      <p>“Gasté 5 soles en bolsas”</p></div>`);
+      ${ej.map(e => `<p>“${e}”</p>`).join('')}</div>`);
   if (Voz.soportado) escucharVoz();
 }
 function escucharVoz() {
@@ -894,7 +900,28 @@ function continuarVoz() {
   if (!texto) { toast('Primero di o escribe lo que quieres registrar'); return; }
   if (detenerVoz) { detenerVoz(); detenerVoz = null; }
   const d = Voz.interpretar(texto, {productos: catalogo(), clientes: personas('cliente'), proveedores: personas('proveedor'), hoy: hoyISO(), sumarDias: addDays});
+  if (vozPara) ajustarAPersona(d, texto, vozPara);
   abrirForm({id: null, ...d}, texto);
+}
+/* Desde el detalle de un cliente o proveedor: la persona ya está elegida y el tipo debe ser de su cuenta. */
+function ajustarAPersona(d, texto, para) {
+  const cli = para.rol === 'cliente', t = norm(texto);
+  const conItems = cli ? 'venta' : 'compra', sinItems = cli ? 'cobro' : 'pago';
+  if (d.items && d.items.some(i => i.pid)) d.tipo = conItems;   // mencionó productos
+  else {                                                         // solo un monto: es un pago de la deuda
+    d.tipo = sinItems;
+    if (!tieneValor(d.monto) && d.items) d.monto = num(d.items[0]?.total) || '';
+    delete d.items; delete d.concepto; delete d.pago;
+  }
+  if (d.tipo === conItems) {
+    d.pago = d.pago || 'contado';
+    if (cli && !/\bcontado\b/.test(t)) d.pago = 'credito';   // en la cuenta de un cliente, lo que se lleva es fiado
+  }
+  d.persona = para.nombre;
+  if (d.tipo === sinItems && !num(d.monto) && /\b(todo|toda|completo|completa|total)\b/.test(t)) {
+    const s = saldoDe(cli ? 'cobrar' : 'pagar', para.nombre);
+    if (s > 0) d.monto = s;
+  }
 }
 
 /* ================= Exportar y respaldo ================= */
@@ -974,7 +1001,8 @@ const ACC = {
   nuevo: d => { const dr = nuevoDraft(d.t); if (d.persona) dr.persona = d.persona; abrirForm(dr); },
   editar: d => { const r = S.recs.get(d.id); if (r) abrirForm(r); },
   cerrar: () => cerrarHoja(),
-  voz: () => abrirVoz(),
+  voz: d => abrirVoz(d.persona ? {nombre: d.persona, rol: d.rol} : null),
+  'voz-repetir': () => abrirVoz(vozPara),
   'voz-escuchar': () => escucharVoz(),
   'voz-continuar': () => continuarVoz(),
   'set-tipo': d => cambiarTipo(d.v),

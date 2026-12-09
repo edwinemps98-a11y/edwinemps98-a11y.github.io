@@ -46,6 +46,7 @@ function palabrasANumeros(s) {
 function fracciones(s) {
   return s
     .replace(/\b(\d+(?:\.\d+)?) (kilos?|kg) y medio\b/g, (m, n, u) => (+n + 0.5) + ' ' + u)
+    .replace(/\by medio (kilos?|kg)\b/g, 'y 0.5 $1')   // "a 28 y medio kilo de molida": es otro producto
     .replace(/\b(\d+(?:\.\d+)?) y medio\b/g, (m, n) => String(+n + 0.5))
     .replace(/\bkilo y medio\b/g, '1.5 kilo')
     .replace(/\b(\d+(?:\.\d+)?) (kilos?|kg) y (\d+) cuartos?\b/g, (m, n, u, c) => (+n + c * 0.25) + ' ' + u)
