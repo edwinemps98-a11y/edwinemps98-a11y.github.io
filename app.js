@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.8.4';
+const VERSION = '1.9.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -139,22 +139,97 @@ function resumen(a, b) {
 const gastoDifCaja = d => activos().find(r => r.tipo === 'gasto' && r.origen === 'caja-dif' && r.fecha === d);
 /* Ventas al contado calculadas al cerrar la caja (lo que sobra al contar = lo que se vendió sin anotar). */
 const ventasDiaRec = d => activos().find(r => r.tipo === 'venta' && r.origen === 'caja-ventas' && r.fecha === d);
-function anotarVentasDia(d) {
+function anotarVentasDia(d, semanal) {
   const c = cajaDelDia(d);
   if (!(c.dif > 0.004)) return 0;
   const v = ventasDiaRec(d);
   const total = r2((v ? totalRec(v) : 0) + c.dif);
-  const item = {pid: 'ventas-dia', p: 'Ventas del día', cat: 'Otro', u: 'und', cant: '', precio: '', total};
-  saveRec(v ? {...v, items: [item]} : {id: uid(), tipo: 'venta', fecha: d, persona: '', pago: 'contado', items: [item], origen: 'caja-ventas',
-    nota: 'Calculado al cerrar la caja', creado: d === hoyISO() ? Date.now() : parseISO(d).getTime() + 20 * 3600e3});
+  const sem = semanal || (v && v.items?.[0]?.pid === 'ventas-semana');
+  const item = sem ? {pid: 'ventas-semana', p: 'Ventas de la semana', cat: 'Otro', u: 'und', cant: '', precio: '', total}
+    : {pid: 'ventas-dia', p: 'Ventas del día', cat: 'Otro', u: 'und', cant: '', precio: '', total};
+  const nota = sem ? `Ventas al contado del ${fechaCorta(lunesDe(d))} al ${fechaCorta(d)}, calculadas al cerrar la semana` : 'Calculado al cerrar la caja';
+  saveRec(v ? {...v, items: [item], nota} : {id: uid(), tipo: 'venta', fecha: d, persona: '', pago: 'contado', items: [item], origen: 'caja-ventas',
+    nota, creado: d === hoyISO() ? Date.now() : parseISO(d).getTime() + 20 * 3600e3});
   return c.dif;
 }
-function preguntarVentasDia(d, dif) {
-  abrirHoja(`${cabHoja('Cierre de caja')}
+
+/* ================= Cierre semanal (lunes a domingo) =================
+   Se cuenta la plata una vez, el domingo. Lo contado queda guardado en la caja de ese día (o de hoy si la semana no terminó)
+   y es el inicio de la semana siguiente. Lo que sobra son las ventas al contado de la semana que no se anotaron. */
+const lunesDe = d => addDays(d, -((parseISO(d).getDay() + 6) % 7));
+const esDomingo = d => parseISO(d).getDay() === 0;
+function cajaSemana(d) {
+  const lun = lunesDe(d), dom = addDays(lun, 6), h = hoyISO();
+  const fin = dom <= h ? dom : h < lun ? dom : h;
+  const det = {ventas: 0, cobros: 0, compras: 0, gastos: 0, pagos: 0, fiados: 0, creditos: 0};
+  let entra = 0, sale = 0;
+  for (let x = lun; x <= fin; x = addDays(x, 1)) {
+    const c = cajaDelDia(x);
+    for (const k in det) det[k] += c.det[k];
+    entra += c.entra; sale += c.sale;
+  }
+  for (const k in det) det[k] = r2(det[k]);
+  const cf = cajaDelDia(fin), ini = cajaDelDia(lun);
+  return {lun, dom, fin, terminada: fin === dom, inicial: ini.inicial, entra: r2(entra), sale: r2(sale), det,
+    esperado: cf.esperado, contado: cf.contado, dif: cf.dif, ventas: ventasDiaRec(fin)};
+}
+const rangoSemana = w => `${fechaCorta(w.lun)} al ${fechaCorta(w.dom)}`;
+function htmlSemana(d) {
+  const w = cajaSemana(d);
+  const ent = detTxt([['Ventas al contado', w.det.ventas], ['Cobros de fiados', w.det.cobros]]);
+  const sal = detTxt([['Compras', w.det.compras], ['Gastos', w.det.gastos], ['Pagos a proveedores', w.det.pagos]]);
+  const cuando = w.terminada ? 'el domingo' : 'hoy';
+  let conteo = '';
+  if (w.contado !== null) {
+    const x = w.dif, txt = Math.abs(x) < 0.005 ? '✓ Cuadra exacto' : x > 0 ? `Sobran ${soles(x)}` : `Faltan ${soles(-x)}`;
+    conteo = `<div class="caja-fila"><span>🧮 Contado ${w.terminada ? 'el domingo' : 'el ' + fechaCorta(w.fin)}</span><b>${soles(w.contado)}</b></div>
+      <div class="caja-dif ${Math.abs(x) < 0.005 ? 'ok' : x > 0 ? 'sobra' : 'falta'}">${txt}</div>
+      ${x > 0.004 ? `<button class="btn agregar" style="margin-top:8px" data-act="caja-ventas" data-d="${w.fin}" data-sem="1">🍗 Anotar ${soles(x)} como ventas de la semana</button>` : ''}
+      ${w.ventas ? `<p class="ayuda">Incluye ${soles(totalRec(w.ventas))} de ventas calculadas al contar la caja.</p>` : ''}`;
+  }
+  return `<div class="card caja semana">
+    <h3>📅 Cierre de la semana<small>${rangoSemana(w)}${w.terminada ? '' : ' · en curso'}</small></h3>
+    <div class="caja-fila"><span>💵 Dinero al empezar la semana<small>Lo que quedó el domingo anterior</small></span><b>${soles(w.inicial)}</b></div>
+    <div class="caja-fila ent"><span>➕ Entró${ent ? `<small>${ent}</small>` : ''}</span><b>${soles(w.entra)}</b></div>
+    <div class="caja-fila sal"><span>➖ Salió${sal ? `<small>${sal}</small>` : ''}</span><b>− ${soles(w.sale)}</b></div>
+    <div class="caja-fila total"><span>= Debería haber ${cuando}</span><b>${soles(w.esperado)}</b></div>
+    ${w.contado === null && w.esperado < 0 ? '<p class="ayuda">Sale negativo porque todavía no están las ventas al contado: se calculan al contar la plata el domingo.</p>' : ''}
+    ${conteo}
+    ${w.det.fiados > 0.004 ? `<p class="ayuda">Fiado en la semana: ${soles(w.det.fiados)} (queda en Cuentas).</p>` : ''}
+    <div class="fila-btns"><button class="btn pri" data-act="semana-cerrar" data-d="${w.fin}">🧮 ${w.contado === null ? 'Cerrar la semana' : 'Corregir conteo'}</button>
+      <button class="btn wa" data-act="semana-whatsapp" data-d="${w.fin}">Compartir</button></div>
+  </div>`;
+}
+function abrirCierreSemana(d) {
+  const w = cajaSemana(d);
+  abrirHoja(`${cabHoja('Cerrar la semana')}
+    <p class="ayuda" style="margin-top:0">Semana del ${rangoSemana(w)}${w.terminada ? '' : ` · se guardará con fecha de hoy (${fechaCorta(w.fin)})`}</p>
+    <div class="saldo-grande"><span>Debería haber según lo anotado</span><b>${soles(w.esperado)}</b>
+      <span>Empezó con ${soles(w.inicial)} · entró ${soles(w.entra)} · salió ${soles(w.sale)}</span></div>
+    <label class="campo"><span>🧮 Dinero contado (S/)</span>
+      <input id="sem-contado" inputmode="decimal" value="${w.contado === null ? '' : fmtIn(w.contado) || '0'}" placeholder="Cuenta toda la plata" style="font-size:22px;font-weight:700"></label>
+    <p class="ayuda">Cuenta toda la plata del puesto el domingo en la noche. Si sobra, es lo que vendiste al contado en la semana sin anotarlo, y te ofrezco anotarlo. Lo contado será el inicio de la semana siguiente.</p>
+    <p class="error" id="form-error"></p>
+    <button class="btn pri" data-act="semana-guardar" data-d="${w.fin}">✓ Guardar</button>`);
+  setTimeout(() => $('#sem-contado')?.focus(), 250);
+}
+function textoResumenSemana(d) {
+  const w = cajaSemana(d), L = [`*Cierre de la semana · ${rangoSemana(w)}*`, '', `💵 Empecé con: ${soles(w.inicial)}`, `➕ Entró: ${soles(w.entra)}`];
+  [['Ventas al contado', w.det.ventas], ['Cobros de fiados', w.det.cobros]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
+  L.push(`➖ Salió: ${soles(w.sale)}`);
+  [['Compras', w.det.compras], ['Gastos', w.det.gastos], ['Pagos a proveedores', w.det.pagos]].forEach(([t, v]) => v > 0.004 && L.push(`   • ${t}: ${soles(v)}`));
+  L.push(`💰 Debería haber: ${soles(w.esperado)}`);
+  if (w.contado !== null) L.push(`🧮 Contado: ${soles(w.contado)}${Math.abs(w.dif) < 0.005 ? ' (cuadra ✓)' : w.dif > 0 ? ` (sobran ${soles(w.dif)})` : ` (faltan ${soles(-w.dif)})`}`);
+  if (w.det.fiados > 0.004) L.push(`📒 Fiado en la semana: ${soles(w.det.fiados)}`);
+  if (w.det.creditos > 0.004) L.push(`🚚 Compras a crédito: ${soles(w.det.creditos)}`);
+  return L.join('\n');
+}
+function preguntarVentasDia(d, dif, semanal) {
+  abrirHoja(`${cabHoja(semanal ? 'Cierre de la semana' : 'Cierre de caja')}
     <div class="saldo-grande"><span>Sobran</span><b style="color:var(--pos)">${soles(dif)}</b>
       <span>más de lo que debería haber según lo anotado</span></div>
-    <p class="ayuda" style="font-size:15px">Si no anotaste las ventas al contado de este día, esta plata es lo que vendiste. ¿La anoto como <b>ventas del día</b>?</p>
-    <button class="btn pri" data-act="caja-ventas" data-d="${d}">🍗 Sí, anotar ${soles(dif)} como ventas</button>
+    <p class="ayuda" style="font-size:15px">Si no anotaste las ventas al contado de ${semanal ? 'la semana' : 'este día'}, esta plata es lo que vendiste. ¿La anoto como <b>ventas ${semanal ? 'de la semana' : 'del día'}</b>?</p>
+    <button class="btn pri" data-act="caja-ventas" data-d="${d}" data-sem="${semanal ? 1 : ''}">🍗 Sí, anotar ${soles(dif)} como ventas</button>
     <div class="fila-btns"><button class="btn" data-act="cerrar">No, dejarlo así</button></div>`);
 }
 const cajaRec = d => { const r = S.recs.get('caja-' + d); return r && !r.del ? r : null; };
@@ -316,13 +391,16 @@ const ACCIONES = [
 
 function vInicio() {
   const h = hoyISO(), o = resumen(h, h), caja = cajaDelDia(h);
+  // Si la plata solo se cuenta el domingo, a mitad de semana el cálculo puede salir negativo: se muestra el último conteo.
+  const ultimo = [...S.recs.values()].filter(r => r.tipo === 'caja' && !r.del && r.fecha <= h && tieneValor(r.contado)).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
   const porCobrar = r2(cuentas('cobrar').reduce((a, c) => a + Math.max(0, c.saldo), 0));
   const recs = activos().filter(r => r.fecha === h).sort(ordenDesc);
   return `${cabecera('Hoy', fechaLarga(h))}
   ${S.instalable ? '<button class="banner" data-act="instalar">📲 Instalar la app en este celular</button>' : ''}
   <section class="kpis">
     ${kpi('Vendido hoy', o.ventas, `Contado ${soles(o.ventasContado)}<br>Fiado ${soles(o.ventasFiado)}`)}
-    ${kpi('Dinero en caja', caja.final, `Empecé con ${soles(caja.inicial)} · ver resumen`, caja.final < 0 ? 'neg' : '', 'caja-hoy')}
+    ${caja.final < 0 && ultimo ? kpi('Dinero en caja', num(ultimo.contado), `Último conteo: ${fechaCorta(ultimo.fecha)} · ver resumen`, '', 'caja-hoy')
+      : kpi('Dinero en caja', caja.final, caja.contado !== null ? 'Contado hoy · ver resumen' : caja.inicial < 0 ? 'Ver resumen' : `Empecé con ${soles(caja.inicial)} · ver resumen`, caja.final < 0 ? 'neg' : '', 'caja-hoy')}
     ${kpi('Me deben', porCobrar, 'Fiados pendientes · ver', '', 'cuentas')}
     ${kpi('Compras y gastos', o.compras + o.gastos, `Compras ${soles(o.compras)}<br>Gastos ${soles(o.gastos)}`)}
   </section>
@@ -365,6 +443,7 @@ function vMovs() {
     <button class="btn-ic" data-act="dia" data-n="1" aria-label="Día siguiente" ${d >= h ? 'disabled' : ''}>›</button>
   </div>
   ${htmlCaja(cajaDelDia(d), true)}
+  ${htmlSemana(d)}
   ${htmlMovsDia(recs)}
   <h2 class="sec">Agregar en este día</h2>
   <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}</div>`;
@@ -378,8 +457,9 @@ function htmlDifCaja(c) {
   const v = ventasDiaRec(c.dia);
   return `<div class="caja-fila"><span>🧮 Contado al cerrar</span><b>${soles(c.contado)}</b></div>
     <div class="caja-dif ${Math.abs(d) < 0.005 ? 'ok' : d > 0 ? 'sobra' : 'falta'}">${txt}</div>
-    ${d > 0.004 ? `<button class="btn agregar" style="margin-top:8px" data-act="caja-ventas" data-d="${c.dia}">🍗 Anotar ${soles(d)} como ventas del día</button>` : ''}
-    ${v ? `<p class="ayuda">Incluye ${soles(totalRec(v))} de ventas del día calculadas al contar la caja.</p>` : ''}`;
+    ${d > 0.004 && !esDomingo(c.dia) ? `<button class="btn agregar" style="margin-top:8px" data-act="caja-ventas" data-d="${c.dia}">🍗 Anotar ${soles(d)} como ventas del día</button>` : ''}
+    ${d > 0.004 && esDomingo(c.dia) ? `<p class="ayuda">Es domingo: anota las ventas en el <b>Cierre de la semana</b> de abajo.</p>` : ''}
+    ${v ? `<p class="ayuda">Incluye ${soles(totalRec(v))} de ${v.items?.[0]?.pid === 'ventas-semana' ? 'ventas de la semana' : 'ventas del día'} calculadas al contar la caja.</p>` : ''}`;
 }
 function notaInicio(c) {
   const g = gastoDifCaja(c.dia);
@@ -407,7 +487,7 @@ function htmlCaja(c, conBotones) {
 const horaDe = ms => ms ? new Date(ms).toLocaleTimeString('es-PE', {hour: '2-digit', minute: '2-digit'}) : '';
 function descMov(r) {
   const it = r.items ? r.items.map(i => `${num(i.cant) ? fmtCant(i.cant) + ' ' + i.u + ' ' : ''}${i.p}`).join(', ') : '';
-  if (r.origen === 'caja-ventas') return 'Ventas del día (calculadas al contar la caja)';
+  if (r.origen === 'caja-ventas') return (r.items?.[0]?.pid === 'ventas-semana' ? 'Ventas de la semana' : 'Ventas del día') + ' (calculadas al contar la caja)';
   if (r.tipo === 'venta') return (r.pago === 'credito' ? 'Fiado' : 'Venta') + (r.persona ? ' · ' + r.persona : '') + (it ? ' · ' + it : '');
   if (r.tipo === 'compra') return (r.pago === 'credito' ? 'Compra a crédito' : 'Compra') + (r.persona ? ' · ' + r.persona : '') + (it ? ' · ' + it : '');
   if (r.tipo === 'cobro') return 'Cobro · ' + r.persona;
@@ -1407,9 +1487,24 @@ const ACC = {
     }
   },
   'caja-ventas': d => {
-    const n = anotarVentasDia(d.d);
+    const sem = d.sem === '1', n = anotarVentasDia(d.d, sem);
     if (!$('#hoja').hidden) cerrarHoja();
-    if (n) toast(`Ventas del día anotadas: ${soles(n)} ✓`);
+    if (n) toast(`Ventas ${sem ? 'de la semana' : 'del día'} anotadas: ${soles(n)} ✓`);
+  },
+  'semana-cerrar': d => abrirCierreSemana(d.d),
+  'semana-guardar': d => {
+    const v = ($('#sem-contado')?.value || '').trim();
+    if (v === '') return errorForm('Escribe cuánta plata contaste.');
+    const prev = S.recs.get('caja-' + d.d) || {id: 'caja-' + d.d, tipo: 'caja', fecha: d.d, inicial: ''};
+    saveRec({...prev, del: false, contado: r2(num(v))});
+    const w = cajaSemana(d.d);
+    if (w.dif !== null && w.dif > 0.004) preguntarVentasDia(w.fin, w.dif, true);
+    else { cerrarHoja(); toast(Math.abs(w.dif) < 0.005 ? 'Semana cerrada: cuadra exacto ✓' : `Semana cerrada: faltan ${soles(-w.dif)}`); }
+  },
+  'semana-whatsapp': async d => {
+    const txt = textoResumenSemana(d.d);
+    if (navigator.share) { try { await navigator.share({text: txt}); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
   },
   'caja-whatsapp': async d => {
     const txt = textoResumenCaja(d.d);

@@ -258,3 +258,7 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
   background:#f3ece2;color:var(--txt)!important;font-weight:650;font-size:13px!important}
 .ver-items i{font-style:normal;display:inline-block;transition:transform .15s}
 .rec.abierto .ver-items i{transform:rotate(90deg)}
+
+/* Cierre semanal */
+.card.semana{border-color:#e3d3bd;background:#fffdf8}
+.card.semana h3 small{display:block;font-size:13px;font-weight:600;color:var(--sub);margin-top:2px}
