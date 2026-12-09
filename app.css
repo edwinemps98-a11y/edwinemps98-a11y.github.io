@@ -228,3 +228,17 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .sec.grupo{margin:14px 2px 6px}
 .panel-cuerpo>.sec.grupo:first-child{margin-top:4px}
 .btn.agregar{margin-top:12px;border-style:dashed}
+
+/* Listas desplegables (Cuaderno: movimientos del día) */
+.desp{margin:18px 0 0}
+.desp>summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:12px;font-weight:700}
+.desp>summary::-webkit-details-marker{display:none}
+.desp-tit{flex:1}
+.desp-n{font-size:12px;font-weight:700;background:#efe7dc;color:var(--sub);border-radius:99px;padding:2px 8px}
+.desp-flecha{transition:transform .15s;color:var(--sub)}
+.desp:not([open])>summary .desp-flecha{transform:rotate(-90deg)}
+.desp.principal>summary{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--txt)}
+.desp.principal[open]>summary{margin-bottom:4px}
+.desp.sub{margin:8px 0 0}
+.desp.sub>summary{background:transparent;border:0;padding:6px 4px;font-size:13.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--sub)}
+.desp.sub>.lista{margin-top:2px}

@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -60,6 +60,7 @@ const DB = {
 
 /* ================= Estado ================= */
 const S = {
+  cerrados: {},
   recs: new Map(),
   cfg: {autor: '', syncUrl: '', syncKey: '', lastSts: 0, lastSyncAt: 0},
   view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', inicioTab: 'movs', periodo: 'semana', rango: null,
@@ -344,14 +345,19 @@ function panelInicio(recs) {
   } else if (!recs.length) {
     cuerpo = listaRecs(recs, 'Todavía no hay registros hoy.<br>Para anotar, toca un cliente o proveedor, o ve a «Cuaderno».');
   } else {
-    // Primero lo de proveedores, luego lo de clientes y al final los gastos
-    const grupos = [['🚚 Proveedores', r => r.tipo === 'compra' || r.tipo === 'pago'], ['👥 Clientes', r => r.tipo === 'venta' || r.tipo === 'cobro'],
-      ['🧾 Gastos', r => r.tipo === 'gasto']];
-    cuerpo = grupos.map(([tit, f]) => { const rs = recs.filter(f); return rs.length ? `<h2 class="sec grupo">${tit} <span>${rs.length}</span></h2>${listaRecs(rs, '')}` : ''; }).join('');
+    cuerpo = GRUPOS_MOVS.map(([tit, f]) => { const rs = recs.filter(f); return rs.length ? `<h2 class="sec grupo">${tit} <span>${rs.length}</span></h2>${listaRecs(rs, '')}` : ''; }).join('');
   }
   return `<div class="seg panel-tabs">${tab('movs', 'Movimientos del día', recs.length)}${tab('proveedores', 'Proveedores', provs.filter(p => p.saldo > 0.004).length)}${tab('clientes', 'Clientes', deudores.length)}</div>
     <div class="panel-cuerpo">${cuerpo}</div>`;
 }
+
+/* Orden de los movimientos del día: primero proveedores, luego clientes y al final los gastos (igual en Inicio y Cuaderno). */
+const GRUPOS_MOVS = [['🚚 Proveedores', r => r.tipo === 'compra' || r.tipo === 'pago'], ['👥 Clientes', r => r.tipo === 'venta' || r.tipo === 'cobro'],
+  ['🧾 Gastos', r => r.tipo === 'gasto']];
+/* Lista desplegable: se abre o cierra tocando el título; la app recuerda cómo la dejaste. */
+const desplegable = (k, titulo, n, cuerpo, cls = '') =>
+  `<details class="desp ${cls}" data-k="${k}" ${S.cerrados[k] ? '' : 'open'}><summary><span class="desp-tit">${titulo}</span><span class="desp-n">${n}</span><span class="desp-flecha">▾</span></summary>${cuerpo}</details>`;
+document.addEventListener('toggle', e => { const el = e.target; if (el.matches && el.matches('details.desp[data-k]')) S.cerrados[el.dataset.k] = !el.open; }, true);
 
 function vMovs() {
   const d = S.dia, h = hoyISO();
@@ -363,8 +369,9 @@ function vMovs() {
     <button class="btn-ic" data-act="dia" data-n="1" aria-label="Día siguiente" ${d >= h ? 'disabled' : ''}>›</button>
   </div>
   ${htmlCaja(cajaDelDia(d), true)}
-  <h2 class="sec">Registros del día <span>${recs.length}</span></h2>
-  ${listaRecs(recs, 'No hay registros este día.')}
+  ${desplegable('cuaderno-movs', 'Movimientos del día', recs.length, recs.length
+    ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f); return rs.length ? desplegable('cuaderno-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub') : ''; }).join('')
+    : '<div class="vacio">No hay registros este día.</div>', 'principal')}
   <h2 class="sec">Agregar en este día</h2>
   <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}</div>`;
 }
