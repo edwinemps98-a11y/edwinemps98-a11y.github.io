@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -822,9 +822,9 @@ function abrirCuenta(clase, k) {
       <span>${c.desde ? `Desde el ${fechaLarga(c.desde)} (${haceDias(dias)})` : 'Está al día'}</span>
       ${!cobrar ? `<span style="display:block;margin-top:4px">Compras este mes: <b style="display:inline;font-size:15px">${soles(comprasMes)}</b></span>` : ''}</div>
     <button class="voz-btn" style="margin:0 0 2px" data-act="voz" data-persona="${esc(c.nombre)}" data-rol="${cobrar ? 'cliente' : 'proveedor'}"><span>🎤</span> Hablar para registrar</button>
-    <div class="fila-btns">
-      <button class="btn" data-act="nuevo" data-t="${cobrar ? 'fiado' : 'compra'}" data-persona="${esc(c.nombre)}">${cobrar ? '📒 Nuevo fiado' : '🚚 Nueva compra'}</button>
-      <button class="btn pri" data-act="nuevo" data-t="${cobrar ? 'cobro' : 'pago'}" data-persona="${esc(c.nombre)}">${cobrar ? '💰 Cobrar' : '🤝 Pagar'}</button></div>
+    ${cobrar ? '' : `<div class="fila-btns">
+      <button class="btn" data-act="nuevo" data-t="compra" data-persona="${esc(c.nombre)}">🚚 Nueva compra</button>
+      <button class="btn pri" data-act="nuevo" data-t="pago" data-persona="${esc(c.nombre)}">🤝 Pagar</button></div>`}
     ${cobrar && c.saldo > 0 ? `<div class="fila-btns"><button class="btn wa" data-act="whatsapp" data-k="${esc(c.k)}">Enviar detalle por WhatsApp</button></div>` : ''}
     <h2 class="sec">Historial</h2><div class="lista">${filas}</div>`);
 }
