@@ -251,3 +251,10 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .rec-items li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rec-items li span::before{content:'• '}
 .rec-items li b{font-weight:600;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Detalle de productos desplegable */
+.rec.con-items:not(.abierto) .rec-items{display:none}
+.ver-items{display:inline-flex!important;align-items:center;gap:5px;margin-top:4px;padding:6px 14px 6px 10px;border-radius:99px;
+  background:#f3ece2;color:var(--txt)!important;font-weight:650;font-size:13px!important}
+.ver-items i{font-style:normal;display:inline-block;transition:transform .15s}
+.rec.abierto .ver-items i{transform:rotate(90deg)}

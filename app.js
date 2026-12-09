@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.8.2';
+const VERSION = '1.8.3';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -60,7 +60,7 @@ const DB = {
 
 /* ================= Estado ================= */
 const S = {
-  cerrados: {},
+  cerrados: {}, itemsAbiertos: new Set(),
   recs: new Map(),
   cfg: {autor: '', syncUrl: '', syncKey: '', lastSts: 0, lastSyncAt: 0},
   view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null,
@@ -283,6 +283,10 @@ function pintarSync() { $$('#vista .sync').forEach(el => { el.outerHTML = badgeS
 const cabecera = (sub, titulo) => `<header class="top"><div><small>${esc(sub)}</small><h1>${esc(titulo)}</h1></div>${badgeSync()}</header>`;
 
 /* Una línea por producto: cantidad, producto e importe (los clientes suelen llevar varios a la vez). */
+/* Botón desplegable «▸ 2 productos» que muestra u oculta el detalle (cerrado por defecto). */
+const verItems = r => r.items && r.items.length
+  ? `<small class="ver-items" data-act="items-toggle" data-id="${esc(r.id)}"><i>▸</i> ${r.items.length} ${r.items.length === 1 ? 'producto' : 'productos'}</small>` : '';
+const claseItems = (r, items) => items ? ` con-items${S.itemsAbiertos.has(r.id) ? ' abierto' : ''}` : '';
 const htmlItems = r => r.items && r.items.length ? `<ul class="rec-items">${r.items.map(i =>
   `<li><span>${num(i.cant) ? fmtCant(i.cant) + ' ' + esc(i.u || 'kg') + ' ' : ''}${esc(i.p || 'Producto')}</span><b>${soles(num(i.total))}</b></li>`).join('')}</ul>` : '';
 function filaRec(r) {
@@ -292,9 +296,9 @@ function filaRec(r) {
   let det = r.tipo === 'gasto' && r.persona ? r.concepto : '';
   if (r.nota) det = det ? det + ' · ' + r.nota : r.nota;
   const ent = TIPOS[r.tipo].ent && !(r.tipo === 'venta' && r.pago === 'credito');
-  return `<button class="rec${items ? ' con-items' : ''}" data-act="editar" data-id="${esc(r.id)}">
+  return `<button class="rec${claseItems(r, items)}" data-act="editar" data-id="${esc(r.id)}">
     <span class="tag ${cls}">${etq}</span>
-    <span class="rec-main"><b>${esc(titulo)}</b>${det ? `<small>${esc(det)}</small>` : ''}</span>
+    <span class="rec-main"><b>${esc(titulo)}</b>${verItems(r)}${det ? `<small>${esc(det)}</small>` : ''}</span>
     <span class="monto ${ent ? 'ent' : 'sal'}">${soles(totalRec(r))}</span>${items}</button>`;
 }
 const listaRecs = (recs, vacio) => recs.length ? `<div class="lista">${recs.map(filaRec).join('')}</div>` : `<div class="vacio">${vacio}</div>`;
@@ -855,8 +859,8 @@ function abrirCuenta(clase, k) {
     const items = htmlItems(r), det = r.items ? '' : (r.autor ? `Anotó: ${r.autor}` : 'Abono');
     const tag = cont ? (cobrar ? 'venta' : 'compra') : cargo ? (cobrar ? 'fiado' : 'credito') : (cobrar ? 'cobro' : 'pago');
     const tit = cont ? (cobrar ? 'Compró al contado' : 'Compra al contado') : cargo ? (cobrar ? 'Se llevó' : 'Compra a crédito') : (cobrar ? 'Pagó' : 'Pagaste');
-    return `<button class="rec${items ? ' con-items' : ''}" data-act="editar" data-id="${esc(r.id)}"><span class="tag ${tag}">${fechaCorta(r.fecha)}</span>
-      <span class="rec-main"><b>${tit}</b>${det || r.nota ? `<small>${esc(det)}${det && r.nota ? ' · ' : ''}${r.nota ? esc(r.nota) : ''}</small>` : ''}</span>
+    return `<button class="rec${claseItems(r, items)}" data-act="editar" data-id="${esc(r.id)}"><span class="tag ${tag}">${fechaCorta(r.fecha)}</span>
+      <span class="rec-main"><b>${tit}</b>${verItems(r)}${det || r.nota ? `<small>${esc(det)}${det && r.nota ? ' · ' : ''}${r.nota ? esc(r.nota) : ''}</small>` : ''}</span>
       <span class="monto ${cargo || cont ? 'sal' : 'ent'}">${cargo || cont ? '' : '− '}${soles(totalRec(r))}</span>${items}</button>`;
   }).join('');
   const comprasMes = cobrar ? 0 : r2([...c.cargos, ...contado].filter(r => r.fecha.startsWith(hoyISO().slice(0, 7))).reduce((a, r) => a + totalRec(r), 0));
@@ -1321,6 +1325,11 @@ const ACC = {
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
   whatsapp: d => { const c = cuentas('cobrar').find(x => x.k === d.k); if (c) open(urlWhatsApp(enDirectorio('cliente', d.k)?.tel, mensajeDeuda(c)), '_blank'); },
+  'items-toggle': (d, el) => {
+    const abierto = !S.itemsAbiertos.has(d.id);
+    if (abierto) S.itemsAbiertos.add(d.id); else S.itemsAbiertos.delete(d.id);
+    el.closest('.rec')?.classList.toggle('abierto', abierto);
+  },
   'persona-nueva': d => abrirPersonaNueva(d.rol),
   'persona-guardar': d => guardarPersonaNueva(d.rol),
   'persona-quitar': d => {
