@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.10.2';
+const VERSION = '1.10.3';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -604,8 +604,7 @@ function compradoPagado(c) {
 }
 function filaCuenta(c, clase) {
   const cobrar = clase === 'cobrar', dias = c.desde ? diasEntre(c.desde, hoyISO()) : 0;
-  let sub = c.saldo < 0 ? 'Tiene saldo a favor' : c.desde ? `${cobrar ? 'Debe' : 'Le debes'} desde ${fechaCorta(c.desde)} · ${haceDias(dias)}` : '';
-  if (!cobrar) { const cp = compradoPagado(c); sub = `Compré ${soles(cp.comprado)} − Pagué ${soles(cp.pagado)}${sub ? '<br>' + sub : ''}`; }
+  const sub = c.saldo < 0 ? 'Tiene saldo a favor' : c.desde ? `${cobrar ? 'Debe' : 'Le debes'} desde ${fechaCorta(c.desde)} · ${haceDias(dias)}` : '';
   return `<button class="persona" data-act="cuenta" data-clase="${clase}" data-k="${esc(c.k)}">
     <span class="avatar">${esc(inicial(c.nombre))}</span>
     <span style="flex:1;min-width:0"><b>${esc(c.nombre)}</b><small class="${dias > 15 ? 'viejo' : ''}">${sub}</small></span>
