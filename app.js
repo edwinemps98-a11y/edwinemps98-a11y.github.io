@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -293,9 +293,6 @@ function vInicio() {
     ${kpi('Compras y gastos', o.compras + o.gastos, `Compras ${soles(o.compras)}<br>Gastos ${soles(o.gastos)}`)}
   </section>
   <button class="voz-btn" data-act="voz"><span>🎤</span> Hablar para registrar</button>
-  <section class="acciones">
-    ${ACCIONES.map(([t, b, s, i]) => `<button class="acc ${t}-bg" data-act="nuevo" data-t="${t}"><span class="ico">${i}</span><b>${b}</b><small>${s}</small></button>`).join('')}
-  </section>
   ${panelInicio(recs)}`;
 }
 
@@ -319,7 +316,7 @@ function panelInicio(recs) {
       ${provs.length ? `<div class="lista">${provs.map(filaProveedor).join('')}</div>` : '<div class="vacio">Todavía no hay compras a proveedores.<br>Aparecerán aquí al registrar una compra.</div>'}
       <div class="fila-btns"><button class="btn" data-act="nuevo" data-t="compra">🚚 Compra</button><button class="btn pri" data-act="nuevo" data-t="pago">🤝 Pagar</button></div>`;
   } else {
-    cuerpo = listaRecs(recs, 'Todavía no hay registros hoy.<br>Toca un botón de arriba o habla con el micrófono.');
+    cuerpo = listaRecs(recs, 'Todavía no hay registros hoy.<br>Toca «Hablar para registrar» para anotar.');
   }
   return `<div class="seg panel-tabs">${tab('movs', 'Movimientos del día', recs.length)}${tab('clientes', 'Clientes', deudores.length)}${tab('proveedores', 'Proveedores', provs.filter(p => p.saldo > 0.004).length)}</div>
     <div class="panel-cuerpo">${cuerpo}</div>`;
