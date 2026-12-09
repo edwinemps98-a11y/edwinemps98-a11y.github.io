@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.10.0';
+const VERSION = '1.10.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1452,6 +1452,12 @@ async function restaurar(file) {
     const regs = Array.isArray(j) ? j : j.registros;
     if (!Array.isArray(regs)) throw new Error('formato');
     let n = 0, igual = 0; const cambios = [], ahora = Date.now();
+    // Un archivo de datos de ejemplo reemplaza todos los datos de ejemplo anteriores: los que no vienen en el archivo se borran
+    // (cada versión numera sus registros distinto y los sobrantes descuadraban la caja).
+    if (regs.some(r => r && r.demo)) {
+      const ids = new Set(regs.map(r => r && r.id));
+      for (const cur of S.recs.values()) if (cur.demo && !cur.del && !ids.has(cur.id)) { const x = {...cur, del: true, act: ahora, pend: 1}; S.recs.set(cur.id, x); cambios.push(x); }
+    }
     for (const r of regs) {
       if (!r || !r.id || !r.tipo) continue;
       const cur = S.recs.get(r.id);
