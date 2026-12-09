@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.8.0';
+const VERSION = '1.8.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -63,7 +63,7 @@ const S = {
   cerrados: {},
   recs: new Map(),
   cfg: {autor: '', syncUrl: '', syncKey: '', lastSts: 0, lastSyncAt: 0},
-  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', inicioTab: 'movs', periodo: 'semana', rango: null,
+  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null,
   syncEstado: 'idle', syncError: '', instalable: null,
 };
 const guardarCfg = () => DB.set('cfg', S.cfg);
@@ -319,34 +319,7 @@ function vInicio() {
     ${kpi('Me deben', porCobrar, 'Fiados pendientes · ver', '', 'cuentas')}
     ${kpi('Compras y gastos', o.compras + o.gastos, `Compras ${soles(o.compras)}<br>Gastos ${soles(o.gastos)}`)}
   </section>
-  ${panelInicio(recs)}`;
-}
-
-/* Panel de Inicio: movimientos del día, clientes que deben y proveedores. */
-function panelInicio(recs) {
-  const t = S.inicioTab;
-  const deudores = cuentas('cobrar').filter(c => c.saldo > 0.004);
-  const provs = proveedoresResumen();
-  const tab = (v, txt, n) => `<button class="${t === v ? 'on' : ''}" data-act="inicio-tab" data-v="${v}">${txt}${n ? ` <span class="cuenta-tab">${n}</span>` : ''}</button>`;
-  let cuerpo;
-  if (t === 'clientes') {
-    const total = r2(deudores.reduce((a, c) => a + c.saldo, 0));
-    cuerpo = `<div class="panel-total"><span>Te deben en total</span><b style="color:var(--fiado)">${soles(total)}</b></div>
-      ${deudores.length ? `<div class="lista">${deudores.map(c => filaCuenta(c, 'cobrar')).join('')}</div>` : '<div class="vacio">Nadie te debe. 🎉</div>'}
-      ${otrosClientes().length ? `<h2 class="sec">Otros clientes <span>${otrosClientes().length}</span></h2><div class="lista">${otrosClientes().map(c => filaCuenta(c, 'cobrar')).join('')}</div>` : ''}
-      <button class="btn agregar" data-act="persona-nueva" data-rol="cliente">➕ Agregar cliente</button>`;
-  } else if (t === 'proveedores') {
-    const debo = r2(provs.reduce((a, p) => a + Math.max(0, p.saldo), 0));
-    const mes = r2(provs.reduce((a, p) => a + p.comprasMes, 0));
-    cuerpo = `<div class="panel-total doble"><div><span>Debes en total</span><b style="color:var(--compra)">${soles(debo)}</b></div>
-      <div><span>Compras este mes</span><b>${soles(mes)}</b></div></div>
-      ${provs.length ? `<div class="lista">${provs.map(filaProveedor).join('')}</div>` : '<div class="vacio">Todavía no tienes proveedores.</div>'}
-      <button class="btn agregar" data-act="persona-nueva" data-rol="proveedor">➕ Agregar proveedor</button>`;
-  } else {
-    cuerpo = htmlMovsDia(recs, 'Todavía no hay registros hoy.<br>Para anotar, toca un cliente o proveedor.');
-  }
-  return `<div class="seg panel-tabs">${tab('movs', 'Movimientos del día', recs.length)}${tab('proveedores', 'Proveedores', provs.filter(p => p.saldo > 0.004).length)}${tab('clientes', 'Clientes', deudores.length)}</div>
-    <div class="panel-cuerpo">${cuerpo}</div>`;
+  ${htmlMovsDia(recs)}`;
 }
 
 /* Orden de los movimientos del día: primero proveedores, luego clientes y al final los gastos (igual en Inicio y Cuaderno). */
@@ -359,13 +332,13 @@ const desplegable = (k, titulo, n, cuerpo, cls = '', abierta = true, extra = '')
 };
 document.addEventListener('toggle', e => { const el = e.target; if (el.matches && el.matches('details.desp[data-k]')) S.cerrados[el.dataset.k] = !el.open; }, true);
 
-/* Movimientos del día como lista desplegable: Proveedores, Clientes y Gastos, cada uno con su total. */
-function htmlMovsDia(recs, vacio) {
-  return desplegable('movs-dia', 'Movimientos del día', recs.length, recs.length
+/* Movimientos del día como lista desplegable (Proveedores, Clientes, Gastos con su total). Igual en Inicio y en Cuaderno. */
+function htmlMovsDia(recs) {
+  return desplegable('cuaderno-movs', 'Movimientos del día', recs.length, recs.length
     ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f); if (!rs.length) return '';
         const tot = r2(rs.reduce((a, r) => a + totalRec(r), 0));
-        return desplegable('movs-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub', false, `<b class="desp-tot">${soles(tot)}</b>`); }).join('')
-    : `<div class="vacio">${vacio}</div>`, 'principal');
+        return desplegable('cuaderno-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub', false, `<b class="desp-tot">${soles(tot)}</b>`); }).join('')
+    : '<div class="vacio">No hay registros este día.</div>', 'principal');
 }
 
 function vMovs() {
@@ -378,6 +351,7 @@ function vMovs() {
     <button class="btn-ic" data-act="dia" data-n="1" aria-label="Día siguiente" ${d >= h ? 'disabled' : ''}>›</button>
   </div>
   ${htmlCaja(cajaDelDia(d), true)}
+  ${htmlMovsDia(recs)}
   <h2 class="sec">Agregar en este día</h2>
   <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}</div>`;
 }
@@ -517,15 +491,19 @@ function vCuentas() {
   const todas = cuentas(clase), lista = todas.filter(c => Math.abs(c.saldo) > 0.004);
   const total = r2(lista.reduce((a, c) => a + Math.max(0, c.saldo), 0));
   const filas = lista.map(c => filaCuenta(c, clase)).join('');
-  const alDia = todas.length - lista.length;
+  const enLista = new Set(lista.map(c => c.k));
+  const otros = (cobrar ? otrosClientes() : proveedoresResumen()).filter(x => !enLista.has(x.k));
   return `${cabecera('Cuentas', cobrar ? 'Me deben' : 'Debo a proveedores')}
   <div class="seg" style="margin-bottom:12px">
     <button class="${cobrar ? 'on' : ''}" data-act="cuentas-tab" data-v="cobrar">Me deben (clientes)</button>
     <button class="${!cobrar ? 'on' : ''}" data-act="cuentas-tab" data-v="pagar">Debo (proveedores)</button>
   </div>
   <div class="saldo-grande"><span>${cobrar ? 'Total que te deben' : 'Total que debes'}</span><b style="color:${cobrar ? 'var(--fiado)' : 'var(--compra)'}">${soles(total)}</b>
-    <span>${lista.length} ${lista.length === 1 ? 'persona' : 'personas'}${alDia ? ` · ${alDia} al día` : ''}</span></div>
+    <span>${lista.length} ${lista.length === 1 ? 'persona' : 'personas'}${otros.length ? ` · ${otros.length} al día` : ''}</span></div>
   ${lista.length ? `<div class="lista">${filas}</div>` : `<div class="vacio">${cobrar ? 'Nadie te debe. 🎉<br>Los fiados aparecerán aquí.' : 'No debes nada a proveedores.'}</div>`}
+  ${otros.length ? `<h2 class="sec">${cobrar ? 'Otros clientes' : 'Otros proveedores'} <span>${otros.length}</span></h2>
+    <div class="lista">${otros.map(x => cobrar ? filaCuenta(x, 'cobrar') : filaProveedor(x)).join('')}</div>` : ''}
+  <button class="btn agregar" data-act="persona-nueva" data-rol="${cobrar ? 'cliente' : 'proveedor'}">➕ Agregar ${cobrar ? 'cliente' : 'proveedor'}</button>
   <div class="fila-btns">
     ${cobrar ? `<button class="btn" data-act="nuevo" data-t="fiado">📒 Nuevo fiado</button><button class="btn pri" data-act="nuevo" data-t="cobro">💰 Cobrar</button>`
       : `<button class="btn" data-act="nuevo" data-t="compra">🚚 Compra</button><button class="btn pri" data-act="nuevo" data-t="pago">🤝 Pagar</button>`}
@@ -1339,7 +1317,6 @@ const ACC = {
   dia: d => { const n = addDays(S.dia, +d.n); if (n <= hoyISO()) { S.dia = n; render(); } },
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
-  'inicio-tab': d => { S.inicioTab = d.v; render(); },
   whatsapp: d => { const c = cuentas('cobrar').find(x => x.k === d.k); if (c) open(urlWhatsApp(enDirectorio('cliente', d.k)?.tel, mensajeDeuda(c)), '_blank'); },
   'persona-nueva': d => abrirPersonaNueva(d.rol),
   'persona-guardar': d => guardarPersonaNueva(d.rol),
