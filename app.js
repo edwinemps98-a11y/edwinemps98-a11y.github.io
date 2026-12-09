@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.11.1';
+const VERSION = '1.12.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -117,10 +117,13 @@ function etiquetaRec(r) {
   return [TIPOS[r.tipo].label, r.tipo];
 }
 
+/* Deuda anterior: lo que ya se debía (o ya te debían) antes de usar la app. Solo cuenta para el saldo:
+   no es compra ni venta del día, no entra en reportes, ganancia ni caja. */
+const esDeudaAnt = r => r.origen === 'saldo-inicial';
 function resumen(a, b) {
   const o = {ventas: 0, ventasContado: 0, ventasFiado: 0, compras: 0, comprasContado: 0, comprasCredito: 0, gastos: 0, cobros: 0, pagos: 0, ahorro: 0, deAhorro: 0};
   for (const r of activos()) {
-    if (r.fecha < a || r.fecha > b) continue;
+    if (r.fecha < a || r.fecha > b || esDeudaAnt(r)) continue;
     const t = totalRec(r);
     if (r.tipo === 'venta') { o.ventas += t; if (r.pago === 'credito') o.ventasFiado += t; else o.ventasContado += t; }
     else if (r.tipo === 'compra') { o.compras += t; if (r.pago === 'credito') o.comprasCredito += t; else o.comprasContado += t; }
@@ -284,6 +287,7 @@ function cajaDelDia(dia) {
     const cr = cajaRec(d), recs = (porDia[d] || []).sort((a, b) => (a.creado || 0) - (b.creado || 0));
     const det = {ventas: 0, cobros: 0, compras: 0, gastos: 0, pagos: 0, fiados: 0, creditos: 0, ahorro: 0, deAhorro: 0, tras: 0, trasSacar: 0};
     for (const r of recs) {
+      if (esDeudaAnt(r)) continue;
       const t = totalRec(r), cred = r.pago === 'credito';
       if (r.tipo === 'venta') det[cred ? 'fiados' : 'ventas'] += t;
       else if (r.tipo === 'compra') det[cred ? 'creditos' : 'compras'] += t;
@@ -395,10 +399,10 @@ const cabecera = (sub, titulo) => `<header class="top"><div><small>${esc(sub)}</
 
 /* Una línea por producto: cantidad, producto e importe (los clientes suelen llevar varios a la vez). */
 /* Botón desplegable «▸ 2 productos» que muestra u oculta el detalle (cerrado por defecto). */
-const verItems = r => r.items && r.items.length
+const verItems = r => r.items && r.items.length && !esDeudaAnt(r)
   ? `<small class="ver-items" data-act="items-toggle" data-id="${esc(r.id)}"><i>▸</i> ${r.items.length} ${r.items.length === 1 ? 'producto' : 'productos'}</small>` : '';
 const claseItems = (r, items) => items ? ` con-items${S.itemsAbiertos.has(r.id) ? ' abierto' : ''}` : '';
-const htmlItems = r => r.items && r.items.length ? `<ul class="rec-items">${r.items.map(i =>
+const htmlItems = r => r.items && r.items.length && !esDeudaAnt(r) ? `<ul class="rec-items">${r.items.map(i =>
   `<li><span>${num(i.cant) ? fmtCant(i.cant) + ' ' + esc(i.u || 'kg') + ' ' : ''}${esc(i.p || 'Producto')}</span><b>${soles(num(i.total))}</b></li>`).join('')}</ul>` : '';
 function filaRec(r) {
   const [etq, cls] = etiquetaRec(r);
@@ -466,6 +470,7 @@ function porPersona(a, b) {
 const signoMov = r => (r.tipo === 'venta' || r.tipo === 'cobro' || (r.tipo === 'ahorro' && r.mov === 'sacar')) ? totalRec(r) : -totalRec(r);
 const htmlNeto = (v, cls = 'desp-tot') => `<b class="${cls} ${v > 0.004 ? 'pos' : v < -0.004 ? 'neg' : ''}">${v > 0.004 ? '+ ' : v < -0.004 ? '− ' : ''}${soles(Math.abs(v))}</b>`;
 function htmlMovsDia(recs) {
+  recs = recs.filter(r => !esDeudaAnt(r));
   const neto = r2(recs.reduce((a, r) => a + signoMov(r), 0));
   return desplegable('cuaderno-movs', 'Movimientos del día', recs.length, recs.length
     ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f).sort(porPersona); if (!rs.length) return '';
@@ -626,7 +631,7 @@ function proveedoresResumen() {
     if (!m.has(k)) m.set(k, {k, nombre: r.persona, act: 0, comprasMes: 0, ultima: '', saldo: 0});
     const p = m.get(k);
     if (r.act > p.act) { p.act = r.act; p.nombre = r.persona; }
-    if (r.tipo === 'compra') { if (r.fecha.startsWith(mes)) p.comprasMes += totalRec(r); if (r.fecha > p.ultima) p.ultima = r.fecha; }
+    if (r.tipo === 'compra' && !esDeudaAnt(r)) { if (r.fecha.startsWith(mes)) p.comprasMes += totalRec(r); if (r.fecha > p.ultima) p.ultima = r.fecha; }
   }
   for (const p of directorio()) if (p.rol === 'proveedor' && !m.has(norm(p.nombre))) m.set(norm(p.nombre), {k: norm(p.nombre), nombre: p.nombre, act: 0, comprasMes: 0, ultima: '', saldo: 0});
   for (const c of cuentas('pagar')) if (m.has(c.k)) m.get(c.k).saldo = c.saldo;
@@ -685,7 +690,7 @@ function rangoPeriodo(p) {
 function porProducto(a, b) {
   const m = new Map();
   for (const r of activos()) {
-    if (!r.items || r.fecha < a || r.fecha > b) continue;
+    if (!r.items || r.fecha < a || r.fecha > b || esDeudaAnt(r)) continue;
     for (const it of r.items) {
       const k = it.pid || norm(it.p) || 'sin-producto';
       if (!m.has(k)) m.set(k, {p: it.p || 'Sin producto', cat: it.cat || 'Otro', u: it.u || 'kg', kv: 0, sv: 0, kc: 0, sc: 0});
@@ -1061,12 +1066,12 @@ function abrirCuenta(clase, k) {
   const filas = movs.map(({r, cargo, contado: cont}) => {
     const items = htmlItems(r), det = r.items ? '' : (r.autor ? `Anotó: ${r.autor}` : 'Abono');
     const tag = cont ? (cobrar ? 'venta' : 'compra') : cargo ? (cobrar ? 'fiado' : 'credito') : (cobrar ? 'cobro' : 'pago');
-    const tit = cont ? (cobrar ? 'Compró al contado' : 'Compra al contado') : cargo ? (cobrar ? 'Se llevó' : 'Compra a crédito') : (cobrar ? 'Pagó' : 'Pagaste');
+    const tit = esDeudaAnt(r) ? 'Deuda anterior' : cont ? (cobrar ? 'Compró al contado' : 'Compra al contado') : cargo ? (cobrar ? 'Se llevó' : 'Compra a crédito') : (cobrar ? 'Pagó' : 'Pagaste');
     return `<button class="rec${claseItems(r, items)}" data-act="editar" data-id="${esc(r.id)}"><span class="tag ${tag}">${fechaCorta(r.fecha)}</span>
       <span class="rec-main"><b>${tit}</b>${verItems(r)}${det || r.nota ? `<small>${esc(det)}${det && r.nota ? ' · ' : ''}${r.nota ? esc(r.nota) : ''}</small>` : ''}</span>
       <span class="monto ${cargo || cont ? 'sal' : 'ent'}">${cargo || cont ? '' : '− '}${soles(totalRec(r))}</span>${items}</button>`;
   }).join('');
-  const comprasMes = cobrar ? 0 : r2([...c.cargos, ...contado].filter(r => r.fecha.startsWith(hoyISO().slice(0, 7))).reduce((a, r) => a + totalRec(r), 0));
+  const comprasMes = cobrar ? 0 : r2([...c.cargos, ...contado].filter(r => !esDeudaAnt(r) && r.fecha.startsWith(hoyISO().slice(0, 7))).reduce((a, r) => a + totalRec(r), 0));
   const dias = c.desde ? diasEntre(c.desde, hoyISO()) : 0;
   abrirHoja(`${cabHoja(esc(c.nombre))}
     <div class="saldo-grande"><span>${Math.abs(c.saldo) < 0.005 ? 'Al día' : c.saldo < 0 ? 'Saldo a favor' : cobrar ? 'Debe' : 'Le debes'}</span>
@@ -1092,9 +1097,25 @@ function abrirPersonaNueva(rol) {
   abrirHoja(`${cabHoja(cli ? 'Agregar cliente' : 'Agregar proveedor')}
     <label class="campo"><span>Nombre</span><input id="pn-nombre" placeholder="${cli ? 'Ej.: Sra. Rosa' : 'Ej.: Avícola San Juan'}" autocapitalize="words" autocomplete="off"></label>
     <label class="campo"><span>Celular (opcional, para WhatsApp)</span><input id="pn-tel" inputmode="tel" placeholder="Ej.: 987654321" autocomplete="off"></label>
+    <label class="campo"><span>Deuda anterior (S/, opcional)</span><input id="pn-deuda" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
+    <label class="campo"><span>¿Desde qué fecha?</span><input id="pn-fecha" type="date" value="${hoyISO()}" max="${hoyISO()}"></label>
+    <p class="ayuda">${cli ? 'Lo que este cliente ya te debía' : 'Lo que ya le debías a este proveedor'} antes de usar la app. No cuenta como ${cli ? 'venta' : 'compra'} ni cambia la caja: solo queda como saldo.</p>
     <p class="error" id="form-error"></p>
     <button class="btn pri" data-act="persona-guardar" data-rol="${rol}">✓ Guardar</button>`);
   setTimeout(() => $('#pn-nombre')?.focus(), 250);
+}
+const recDeudaAnt = (cli, persona, monto, fecha, base) => ({...(base || {id: uid(), creado: parseISO(fecha).getTime() + 3600e3}),
+  tipo: cli ? 'venta' : 'compra', pago: 'credito', origen: 'saldo-inicial', fecha, persona, nota: 'Deuda de antes de usar la app',
+  items: [{pid: 'deuda-anterior', p: 'Deuda anterior', cat: 'Otro', u: 'und', cant: '', precio: '', total: monto}]});
+function abrirDeudaAnterior(r) {
+  abrirHoja(`${cabHoja('Deuda anterior')}
+    <p class="ayuda" style="margin-top:0;font-weight:600;font-size:15px">${esc(r.persona)}</p>
+    <label class="campo"><span>Deuda anterior (S/)</span><input id="da-monto" inputmode="decimal" value="${fmtIn(totalRec(r))}" style="font-size:22px;font-weight:700"></label>
+    <label class="campo"><span>¿Desde qué fecha?</span><input id="da-fecha" type="date" value="${r.fecha}" max="${hoyISO()}"></label>
+    <p class="ayuda">Solo cuenta para el saldo: no es ${r.tipo === 'venta' ? 'venta' : 'compra'} del día ni cambia la caja.</p>
+    <p class="error" id="form-error"></p>
+    <button class="btn pri" style="width:100%" data-act="deuda-guardar" data-id="${esc(r.id)}">Guardar</button>
+    <div class="fila-btns"><button class="btn peligro" data-act="deuda-borrar" data-id="${esc(r.id)}">Borrar</button></div>`);
 }
 function guardarPersonaNueva(rol) {
   const cli = rol === 'cliente';
@@ -1105,8 +1126,11 @@ function guardarPersonaNueva(rol) {
   const k = norm(nombre);
   const ya = personas(rol).find(n => norm(n) === k);
   if (ya) { abrirCuenta(cli ? 'cobrar' : 'pagar', k); toast(`${ya} ya estaba en tu lista`); return; }
+  const deuda = r2(num($('#pn-deuda')?.value || '')), fecha = $('#pn-fecha')?.value || hoyISO();
+  if (deuda < 0) return errorForm('La deuda anterior no puede ser negativa.');
   const r = S.recs.get('personas') || {id: 'personas', tipo: 'config'};
   saveRec({...r, del: false, lista: [...directorio(), {nombre, rol, tel}]});
+  if (deuda > 0) saveRec(recDeudaAnt(cli, nombre, deuda, fecha > hoyISO() ? hoyISO() : fecha));
   abrirCuenta(cli ? 'cobrar' : 'pagar', k);
   toast(`${cli ? 'Cliente' : 'Proveedor'} agregado ✓`);
 }
@@ -1603,7 +1627,11 @@ async function sincronizar(manual) {
 const ACC = {
   nav: d => { S.view = d.v; if (d.v === 'movs' && !S._diaFijado) S.dia = hoyISO(); render(); scrollTo(0, 0); },
   nuevo: d => { const dr = nuevoDraft(d.t); if (d.persona) dr.persona = d.persona; abrirForm(dr); },
-  editar: d => { const r = S.recs.get(d.id); if (!r) return; if (r.tipo === 'ahorro') abrirAhorro(r.fecha, r.mov, r); else abrirForm(r); },
+  editar: d => { const r = S.recs.get(d.id); if (!r) return; if (r.tipo === 'ahorro') abrirAhorro(r.fecha, r.mov, r); else if (esDeudaAnt(r)) abrirDeudaAnterior(r); else abrirForm(r); },
+  'deuda-guardar': d => { const r = S.recs.get(d.id); if (!r) return; const m = r2(num($('#da-monto').value)), f = $('#da-fecha').value || r.fecha;
+    if (!(m > 0)) return errorForm('Escribe el monto de la deuda.');
+    saveRec(recDeudaAnt(r.tipo === 'venta', r.persona, m, f > hoyISO() ? hoyISO() : f, r)); cerrarHoja(); toast('Deuda anterior guardada ✓'); },
+  'deuda-borrar': d => { const r = S.recs.get(d.id); if (r) { saveRec({...r, del: true}); cerrarHoja(); toast('Borrado'); } },
   ahorros: () => abrirAhorros(),
   'ahorro-nuevo': d => abrirAhorro(d.d || hoyISO(), d.mov),
   'ahorro-tipo': (d, el) => { $$('[data-act=ahorro-tipo]').forEach(b => b.classList.toggle('on', b === el)); const g = $('[data-act=ahorro-guardar]'); if (g) g.dataset.mov = d.mov; },
