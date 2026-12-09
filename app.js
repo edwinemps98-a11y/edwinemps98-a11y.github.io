@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.7.2';
+const VERSION = '1.8.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -342,10 +342,8 @@ function panelInicio(recs) {
       <div><span>Compras este mes</span><b>${soles(mes)}</b></div></div>
       ${provs.length ? `<div class="lista">${provs.map(filaProveedor).join('')}</div>` : '<div class="vacio">Todavía no tienes proveedores.</div>'}
       <button class="btn agregar" data-act="persona-nueva" data-rol="proveedor">➕ Agregar proveedor</button>`;
-  } else if (!recs.length) {
-    cuerpo = listaRecs(recs, 'Todavía no hay registros hoy.<br>Para anotar, toca un cliente o proveedor, o ve a «Cuaderno».');
   } else {
-    cuerpo = GRUPOS_MOVS.map(([tit, f]) => { const rs = recs.filter(f); return rs.length ? `<h2 class="sec grupo">${tit} <span>${rs.length}</span></h2>${listaRecs(rs, '')}` : ''; }).join('');
+    cuerpo = htmlMovsDia(recs, 'Todavía no hay registros hoy.<br>Para anotar, toca un cliente o proveedor.');
   }
   return `<div class="seg panel-tabs">${tab('movs', 'Movimientos del día', recs.length)}${tab('proveedores', 'Proveedores', provs.filter(p => p.saldo > 0.004).length)}${tab('clientes', 'Clientes', deudores.length)}</div>
     <div class="panel-cuerpo">${cuerpo}</div>`;
@@ -361,6 +359,15 @@ const desplegable = (k, titulo, n, cuerpo, cls = '', abierta = true, extra = '')
 };
 document.addEventListener('toggle', e => { const el = e.target; if (el.matches && el.matches('details.desp[data-k]')) S.cerrados[el.dataset.k] = !el.open; }, true);
 
+/* Movimientos del día como lista desplegable: Proveedores, Clientes y Gastos, cada uno con su total. */
+function htmlMovsDia(recs, vacio) {
+  return desplegable('movs-dia', 'Movimientos del día', recs.length, recs.length
+    ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f); if (!rs.length) return '';
+        const tot = r2(rs.reduce((a, r) => a + totalRec(r), 0));
+        return desplegable('movs-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub', false, `<b class="desp-tot">${soles(tot)}</b>`); }).join('')
+    : `<div class="vacio">${vacio}</div>`, 'principal');
+}
+
 function vMovs() {
   const d = S.dia, h = hoyISO();
   const recs = activos().filter(r => r.fecha === d).sort(ordenDesc);
@@ -371,11 +378,6 @@ function vMovs() {
     <button class="btn-ic" data-act="dia" data-n="1" aria-label="Día siguiente" ${d >= h ? 'disabled' : ''}>›</button>
   </div>
   ${htmlCaja(cajaDelDia(d), true)}
-  ${desplegable('cuaderno-movs', 'Movimientos del día', recs.length, recs.length
-    ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f); if (!rs.length) return '';
-        const tot = r2(rs.reduce((a, r) => a + totalRec(r), 0));
-        return desplegable('cuaderno-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub', false, `<b class="desp-tot">${soles(tot)}</b>`); }).join('')
-    : '<div class="vacio">No hay registros este día.</div>', 'principal')}
   <h2 class="sec">Agregar en este día</h2>
   <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}</div>`;
 }

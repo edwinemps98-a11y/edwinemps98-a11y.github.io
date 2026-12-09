@@ -243,3 +243,4 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .desp.sub>summary{padding:12px;font-size:15px}
 .desp-tot{font-size:15px;font-variant-numeric:tabular-nums}
 .desp.sub>.lista{margin-top:2px}
+.panel-cuerpo>.desp{margin-top:0}
