@@ -246,5 +246,5 @@ function escuchar({onParcial, onFinal, onError, onFin}) {
   return () => { try { r.stop(); } catch (e) {} };
 }
 
-window.Voz = {soportado: !!SR, escuchar, interpretar, _limpiar: limpiar, _numeros: s => fracciones(palabrasANumeros(limpiar(s)))};
+window.Voz = {soportado: !!SR, escuchar, interpretar, items: (texto, productos) => extraerItems(fracciones(palabrasANumeros(limpiar(texto))), productos || []), _limpiar: limpiar, _numeros: s => fracciones(palabrasANumeros(limpiar(s)))};
 })();

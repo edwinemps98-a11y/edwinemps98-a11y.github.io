@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.4.1';
+const VERSION = '1.5.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -586,7 +586,7 @@ function abrirHoja(inner) {
 }
 function ocultarHoja() {
   const h = $('#hoja'); h.hidden = true; h.innerHTML = ''; document.body.style.overflow = '';
-  F = null; if (detenerVoz) { detenerVoz(); detenerVoz = null; }
+  F = null; callarAsistente(); W = null;
 }
 function cerrarHoja() { if (history.state && history.state.hoja) history.back(); else ocultarHoja(); }
 addEventListener('popstate', () => { if (!$('#hoja').hidden) ocultarHoja(); });
@@ -694,7 +694,7 @@ function htmlForm() {
     <label class="campo"><span>Nota (opcional)</span><input data-f="nota" value="${esc(d.nota || '')}" placeholder="Ej.: pagará el sábado"></label>
     <p class="error" id="form-error"></p>
     <button class="btn pri" data-act="guardar">✓ Guardar</button>
-    <div class="fila-btns">${d._escuchado ? '<button class="btn" data-act="voz-repetir">🎤 Repetir</button>' : ''}
+    <div class="fila-btns">
       ${!nuevo ? '<button class="btn peligro" data-act="eliminar">Eliminar</button>' : ''}</div>`;
   setTimeout(actualizarSaldoInfo, 0);
   return h;
@@ -856,71 +856,297 @@ function abrirProducto(id) {
       <p class="ayuda">Quitarlo no borra las ventas ya registradas de este producto.</p>` : ''}`);
 }
 
-/* ================= Voz ================= */
-let detenerVoz = null, vozPara = null;   // vozPara: {nombre, rol} cuando se habla desde el detalle de una persona
-const EJEMPLOS_VOZ = {
-  general: ['Vendí 2 kilos de pechuga a 12 soles', 'Fiado a la señora Rosa, 1 kilo de bistec por 28 soles y medio kilo de molida',
-    'La señora Rosa me pagó 20 soles', 'Compré 30 kilos de pollo entero a 8.50 a Juan, a crédito', 'Gasté 5 soles en bolsas'],
-  cliente: ['Se llevó 1 kilo de bistec a 28 y medio kilo de molida', 'Pagó 20 soles', 'Pagó todo', 'Vendí 2 kilos de pechuga al contado'],
-  proveedor: ['Compré 30 kilos de pollo entero a 8.50 a crédito', 'Le pagué 200 soles', 'Le pagué todo', 'Compré 10 kilos de bistec a 22 al contado'],
-};
-function abrirVoz(para) {
-  vozPara = para && para.nombre ? para : null;
-  const ej = EJEMPLOS_VOZ[vozPara ? vozPara.rol : 'general'];
-  abrirHoja(`${cabHoja(vozPara ? `Hablar · ${esc(vozPara.nombre)}` : 'Hablar para registrar')}
-    ${vozPara ? `<p class="ayuda" style="margin-top:0">Todo lo que digas se anotará ${vozPara.rol === 'cliente' ? 'a la cuenta de' : 'con el proveedor'} <b>${esc(vozPara.nombre)}</b>.</p>` : ''}
-    <button class="mic" id="mic" data-act="voz-escuchar" aria-label="Escuchar">🎤</button>
-    <p class="ayuda" id="voz-estado" style="text-align:center;font-weight:600">${Voz.soportado ? 'Toca el micrófono y habla' : 'Escribe o usa el micrófono de tu teclado 🎤'}</p>
-    <label class="campo"><textarea id="voz-texto" placeholder="Lo que digas aparecerá aquí. También puedes escribirlo."></textarea></label>
-    <button class="btn pri" data-act="voz-continuar">Continuar ›</button>
-    <div class="ejemplos" style="margin-top:14px"><b>Puedes decir, por ejemplo:</b>
-      ${ej.map(e => `<p>“${e}”</p>`).join('')}</div>`);
-  if (Voz.soportado) escucharVoz();
+/* ================= Asistente por voz (preguntas paso a paso) =================
+   Se abre desde el detalle de un cliente o proveedor. Hace una pregunta a la vez, la lee en voz alta,
+   escucha la respuesta (o se toca una opción / se escribe) y al final muestra el resumen para guardar. */
+let detenerVoz = null, W = null, wTurno = 0;
+const wMudo = () => localStorage.getItem('voz-mudo') === '1';
+
+function abrirAsistente(para) {
+  W = {para, tipo: '', pago: '', items: [], monto: '', nuevoItem: false, listo: false, hist: [], msg: ''};
+  pintarPaso(true);
 }
-function escucharVoz() {
+
+/* Qué pregunta toca según lo que ya se sabe */
+function pasoActual() {
+  if (!W.tipo) return 'que';
+  if (W.tipo === 'venta' || W.tipo === 'compra') {
+    if (!W.items.length || W.nuevoItem) return 'producto';
+    const i = W.items.findIndex(it => !(num(it.cant) > 0) || !(num(it.total) > 0));
+    if (i >= 0) return !(num(W.items[i].cant) > 0) ? 'cant' : 'precio';
+    if (!W.listo) return 'mas';
+    if (!W.pago) return 'pagoCompra';
+    return 'confirmar';
+  }
+  return num(W.monto) > 0 ? 'confirmar' : 'monto';
+}
+const itemPendiente = () => W.items.find(it => !(num(it.cant) > 0) || !(num(it.total) > 0)) || W.items[W.items.length - 1];
+const uTxt = (it, n) => it.u === 'und' ? (n === 1 ? 'unidad' : 'unidades') : (n === 1 ? 'kilo' : 'kilos');
+const cantTxt = it => { const n = num(it.cant); return n === 0.5 && it.u !== 'und' ? 'medio kilo' : `${fmtCant(n)} ${uTxt(it, n)}`; };
+const solesVoz = n => { const e = Math.floor(r2(n)), c = Math.round((r2(n) - e) * 100); return c ? `${e} con ${c}` : `${e} soles`; };
+
+function borradorAsistente() {
+  const d = {id: null, tipo: W.tipo, fecha: hoyISO(), persona: W.para.nombre, nota: ''};
+  if (W.items.length || W.tipo === 'venta' || W.tipo === 'compra') {
+    d.pago = W.pago || 'contado';
+    d.items = W.items.map(it => ({...it}));
+  } else d.monto = r2(num(W.monto));
+  return d;
+}
+function tituloAsistente() {
+  return {venta: W.pago === 'credito' ? 'Fiado' : 'Venta al contado', compra: W.pago === 'credito' ? 'Compra a crédito' : W.pago ? 'Compra al contado' : 'Compra',
+    cobro: 'Cobro', pago: 'Pago'}[W.tipo];
+}
+
+/* Cada paso: pregunta (pantalla y voz), opciones para tocar y cómo entender la respuesta */
+const PASOS = {
+  que: {
+    preg: () => `¿Qué quieres anotar para ${W.para.nombre}?`,
+    opciones: () => W.para.rol === 'cliente'
+      ? [['📒 Se llevó fiado', 'fiado'], ['💰 Me pagó', 'cobro'], ['🍗 Compró al contado', 'contado']]
+      : [['🚚 Compra a crédito', 'credito'], ['💵 Compra al contado', 'contado'], ['🤝 Le pagué', 'pago']],
+    elegir(v) {
+      const cli = W.para.rol === 'cliente';
+      if (cli) { if (v === 'cobro') W.tipo = 'cobro'; else { W.tipo = 'venta'; W.pago = v === 'contado' ? 'contado' : 'credito'; } }
+      else { if (v === 'pago') W.tipo = 'pago'; else { W.tipo = 'compra'; W.pago = v; } }
+    },
+    entender(t, raw) {
+      const cli = W.para.rol === 'cliente', its = Voz.items(raw, catalogo());
+      const esPago = /\b(pago|pague|pagaste|pagamos|pagado|cobr\w*|abon\w*|cancel\w*|dio|dejo|deposit\w*)\b/.test(t) && !its.length && !/\bcompr/.test(t);
+      if (esPago) { this.elegir(cli ? 'cobro' : 'pago'); const n = numeroDe(t); if (n) W.monto = n; return true; }
+      const contado = /\b(contado|efectivo|al toque)\b/.test(t), credito = /\b(credito|fiado|fiada|fio|fie|a cuenta|debe|debo|le debo|para pagar|despues)\b/.test(t);
+      if (its.length || contado || credito || /\b(llev\w*|compr\w*|vend\w*|traj\w*|dej\w*|anot\w*|apunt\w*)\b/.test(t)) {
+        if (cli) this.elegir(contado ? 'contado' : 'fiado');
+        else { W.tipo = 'compra'; W.pago = contado ? 'contado' : credito ? 'credito' : ''; }
+        agregarItems(its);
+        return true;
+      }
+      return false;
+    },
+  },
+  producto: {
+    preg: () => W.items.length ? '¿Qué otro producto?' : W.tipo === 'venta' ? `¿Qué producto se llevó ${W.para.nombre}?` : '¿Qué producto compraste?',
+    ayuda: 'Puedes decir todo junto, por ejemplo: «2 kilos de pechuga a 12».',
+    opciones: () => catalogo().filter(p => !p.oculto).map(p => [p.nombre, p.id]),
+    elegir(v) { const p = productoPorId(v); if (p) agregarItems([{pid: p.id, p: p.nombre, cat: p.cat, u: p.unidad || 'kg', cant: '', precio: '', total: ''}]); },
+    entender(t, raw) { const its = Voz.items(raw, catalogo()); if (!its.length) return false; agregarItems(its); return true; },
+  },
+  cant: {
+    preg: () => { const it = itemPendiente(); return it.u === 'und' ? `¿Cuántas unidades de ${it.p}?` : `¿Cuántos kilos de ${it.p}?`; },
+    opciones: () => itemPendiente().u === 'und' ? [1, 2, 3, 4, 5, 6].map(n => [String(n), n]) : [['½ kilo', 0.5], ['1 kilo', 1], ['1½', 1.5], ['2', 2], ['3', 3], ['5', 5], ['10', 10]],
+    teclado: 'decimal',
+    elegir(v) { const it = itemPendiente(); it.cant = +v; completarItem(it); },
+    entender(t) { const n = numeroDe(t); if (!n) return false; this.elegir(n); return true; },
+  },
+  precio: {
+    preg: () => { const it = itemPendiente(); return it.u === 'und' ? `¿A cuánto cada ${it.p}?` : `¿A cuánto el kilo de ${it.p}?`; },
+    ayuda: 'Si sabes el total, di por ejemplo «total 40».',
+    opciones: () => { const it = itemPendiente(), u = ultimoPrecio(W.tipo, it.pid); return u ? [[`S/ ${fmtIn(u)} (última vez)`, u]] : []; },
+    teclado: 'text',
+    elegir(v) { const it = itemPendiente(); it.precio = +v; it.total = ''; completarItem(it); },
+    entender(t) {
+      const n = numeroDe(t); if (!n) return false;
+      if (/\b(total|todo|en total|son|por todo)\b/.test(t)) { const it = itemPendiente(); it.total = n; it.precio = ''; completarItem(it); }
+      else this.elegir(n);
+      return true;
+    },
+  },
+  mas: {
+    preg: () => `¿${W.tipo === 'venta' ? 'Se llevó' : 'Compraste'} algo más?`,
+    opciones: () => [['➕ Sí, otro producto', 'si'], ['✓ No, eso es todo', 'no']],
+    elegir(v) { if (v === 'si') W.nuevoItem = true; else W.listo = true; },
+    entender(t, raw) {
+      const its = Voz.items(raw, catalogo());
+      if (its.length) { agregarItems(its); return true; }
+      if (/\b(no|nada|listo|ya|todo|eso|nomas|solo|termin\w*)\b/.test(t)) { this.elegir('no'); return true; }
+      if (/\b(si|claro|otro|otra|tambien|mas|ademas|falta)\b/.test(t)) { this.elegir('si'); return true; }
+      return false;
+    },
+  },
+  pagoCompra: {
+    preg: () => `¿Le pagaste al contado a ${W.para.nombre} o quedó a crédito?`,
+    opciones: () => [['💵 Al contado', 'contado'], ['📒 A crédito (le debo)', 'credito']],
+    elegir(v) { W.pago = v; },
+    entender(t) {
+      if (/\b(contado|efectivo|pague|pagado|ya)\b/.test(t)) { W.pago = 'contado'; return true; }
+      if (/\b(credito|debo|deuda|fiado|despues|cuenta|no)\b/.test(t)) { W.pago = 'credito'; return true; }
+      return false;
+    },
+  },
+  monto: {
+    preg: () => W.tipo === 'cobro' ? `¿Cuánto te pagó ${W.para.nombre}?` : `¿Cuánto le pagaste a ${W.para.nombre}?`,
+    ayuda: () => { const s = saldoDe(W.tipo === 'cobro' ? 'cobrar' : 'pagar', W.para.nombre); return s > 0 ? `${W.tipo === 'cobro' ? 'Debe' : 'Le debes'} ${soles(s)}.` : ''; },
+    opciones: () => { const s = saldoDe(W.tipo === 'cobro' ? 'cobrar' : 'pagar', W.para.nombre); return s > 0 ? [[`Todo (${soles(s)})`, s]] : []; },
+    teclado: 'decimal',
+    elegir(v) { W.monto = r2(+v); },
+    entender(t) {
+      const n = numeroDe(t);
+      if (n) { this.elegir(n); return true; }
+      const s = saldoDe(W.tipo === 'cobro' ? 'cobrar' : 'pagar', W.para.nombre);
+      if (s > 0 && /\b(todo|toda|completo|completa|total|lo que debe|lo que le debo)\b/.test(t)) { this.elegir(s); return true; }
+      return false;
+    },
+  },
+  confirmar: {
+    preg: () => '¿Lo guardo?',
+    opciones: () => [],
+    entender(t) {
+      if (/\b(si|guarda\w*|ok|okey|dale|listo|correcto|esta bien|bien|ya)\b/.test(t) && !/\bno\b/.test(t)) { guardarAsistente(); return 'fin'; }
+      if (/\b(no|corrig\w*|cambi\w*|mal|edit\w*)\b/.test(t)) { corregirAsistente(); return 'fin'; }
+      return false;
+    },
+  },
+};
+
+function agregarItems(its) {
+  its.forEach(it => {
+    if (it.pid && !num(it.precio) && !num(it.total)) { /* se pregunta luego */ }
+    completarItem(it);
+    W.items.push(it);
+  });
+  if (its.length) W.nuevoItem = false;
+}
+function completarItem(it) {
+  const c = num(it.cant), p = num(it.precio), t = num(it.total);
+  if (c > 0 && p > 0) it.total = r2(c * p);
+  else if (c > 0 && t > 0) it.precio = r2(t / c);
+}
+function numeroDe(t) {
+  const m = Voz._numeros(t).match(/\d+(?:\.\d+)?/);
+  return m ? +m[0] : 0;
+}
+
+/* Resumen de lo anotado hasta ahora (texto para la pantalla y para leer en voz alta) */
+function resumenAsistente(paraVoz) {
+  if (!W.tipo) return '';
+  if (W.tipo === 'cobro' || W.tipo === 'pago') return num(W.monto) ? (paraVoz ? `${W.tipo === 'cobro' ? 'Cobro' : 'Pago'} de ${solesVoz(W.monto)}` : soles(W.monto)) : '';
+  const listos = W.items.filter(it => num(it.cant) > 0 && num(it.total) > 0);
+  if (paraVoz) return listos.map(it => `${cantTxt(it)} de ${it.p}, ${solesVoz(it.total)}`).join('; ');
+  return listos.map(it => `<div class="w-item"><span>${fmtCant(num(it.cant))} ${it.u} ${esc(it.p)} <small>× ${soles(it.precio)}</small></span><b>${soles(it.total)}</b></div>`).join('');
+}
+
+function pintarPaso(hablar) {
+  if (!W) return;
+  const paso = pasoActual(), P = PASOS[paso], turno = ++wTurno;
+  if (detenerVoz) { detenerVoz(); detenerVoz = null; }
+  const ops = P.opciones(), ayuda = typeof P.ayuda === 'function' ? P.ayuda() : P.ayuda || '';
+  const conItems = W.tipo === 'venta' || W.tipo === 'compra';
+  const total = conItems ? r2(W.items.reduce((a, i) => a + num(i.total), 0)) : num(W.monto);
+  const res = resumenAsistente(false);
+  let h = `${cabHoja(`🎤 ${esc(W.para.nombre)}`)}`;
+  if (W.tipo) h += `<div class="w-resumen"><b>${esc(tituloAsistente())}</b>${conItems ? res : ''}
+    ${total > 0 ? `<div class="w-item w-total"><span>Total</span><b>${soles(total)}</b></div>` : ''}</div>`;
+  if (paso === 'confirmar') {
+    h += `<div class="w-preg">¿Lo guardo?</div>
+      <div class="w-resp" style="justify-content:center"><button class="mic chico" id="mic" data-act="w-mic" aria-label="Responder hablando">🎤</button></div>
+      <p class="ayuda" id="voz-estado" style="text-align:center;font-weight:600;min-height:1.3em">${esc(W.msg || 'Di «sí» para guardar o «corregir» para cambiar algo.')}</p>
+      <p class="error" id="form-error"></p>
+      <button class="btn pri" data-act="w-guardar">✓ Sí, guardar</button>
+      <div class="fila-btns"><button class="btn" data-act="w-corregir">✏️ Corregir</button><button class="btn" data-act="w-atras">‹ Atrás</button></div>`;
+  } else {
+    h += `<div class="w-preg">${esc(P.preg())}</div>
+      ${ayuda ? `<p class="ayuda" style="text-align:center;margin-top:2px">${esc(ayuda)}</p>` : ''}
+      ${ops.length ? `<div class="chips wrap">${ops.map(([l, v]) => `<button class="chip" data-act="w-op" data-v="${esc(String(v))}">${esc(l)}</button>`).join('')}</div>` : ''}
+      <div class="w-resp">
+        <button class="mic chico" id="mic" data-act="w-mic" aria-label="Responder hablando">🎤</button>
+        <input id="w-texto" inputmode="${P.teclado === 'decimal' ? 'decimal' : 'text'}" placeholder="${P.teclado === 'decimal' ? 'Escribe el número' : 'O escribe aquí'}" autocomplete="off">
+        <button class="btn pri" data-act="w-ok" aria-label="Siguiente">›</button>
+      </div>
+      <p class="ayuda" id="voz-estado" style="text-align:center;font-weight:600;min-height:1.3em">${esc(W.msg || '')}</p>
+      ${W.hist.length ? `<button class="btn" data-act="w-atras">‹ Atrás</button>` : ''}`;
+  }
+  h += `<p class="ayuda" style="text-align:center"><button class="link" data-act="w-mudo">${wMudo() ? '🔇 Activar la voz que lee las preguntas' : '🔊 Silenciar la voz que lee las preguntas'}</button></p>`;
+  abrirHoja(h);
+  W.msg = '';
+  if (!hablar) return;
+  let texto = paso === 'confirmar' ? `${tituloAsistente()}: ${resumenAsistente(true)}. Total ${solesVoz(total)}. ¿Lo guardo?` : P.preg();
+  if (W._decirAntes) { texto = W._decirAntes + ' ' + texto; W._decirAntes = ''; }
+  decir(texto, () => { if (turno === wTurno && W && Voz.soportado) escucharAsistente(); });
+}
+
+/* Lee en voz alta y luego llama a «luego» (una sola vez, aunque el celular no avise el final) */
+function decir(texto, luego) {
+  let hecho = false; const fin = () => { if (!hecho) { hecho = true; luego && luego(); } };
+  if (wMudo() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { setTimeout(fin, 150); return; }
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(texto);
+    const vs = speechSynthesis.getVoices(), v = vs.find(x => /^es[-_](PE|419|US|MX)/i.test(x.lang)) || vs.find(x => /^es/i.test(x.lang));
+    if (v) u.voice = v; u.lang = v ? v.lang : 'es-PE'; u.rate = 1.05;
+    u.onend = () => setTimeout(fin, 250); u.onerror = fin;
+    speechSynthesis.speak(u);
+    setTimeout(fin, 1500 + texto.length * 85);   // por si el celular no avisa que terminó
+  } catch (e) { fin(); }
+}
+function callarAsistente() {
+  wTurno++;
+  try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
+  if (detenerVoz) { detenerVoz(); detenerVoz = null; }
+}
+
+function escucharAsistente() {
   if (detenerVoz) { detenerVoz(); detenerVoz = null; return; }
-  const mic = $('#mic'), est = $('#voz-estado'), ta = $('#voz-texto');
-  if (!mic) return;
+  const mic = $('#mic'), est = $('#voz-estado'), ta = $('#w-texto');
+  if (!mic || !W) return;
+  try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
   mic.classList.add('on'); est.textContent = 'Te escucho…';
-  const base = ta.value.trim();
   detenerVoz = Voz.escuchar({
-    onParcial: t => { ta.value = (base ? base + ' ' : '') + t; },
-    onFinal: t => { ta.value = (base ? base + ' ' : '') + t; setTimeout(() => { if ($('#voz-texto')) continuarVoz(); }, 500); },
+    onParcial: t => { if ($('#w-texto')) ta.value = t; },
+    onFinal: t => { if ($('#w-texto')) { ta.value = t; responderAsistente(t); } },
     onError: err => {
-      const msg = {'not-allowed': 'Permite el uso del micrófono para esta app.', 'no-speech': 'No te escuché. Toca el micrófono e intenta otra vez.',
-        'network': 'El reconocimiento de voz necesita internet. Puedes escribirlo.', 'no-soportado': 'Este navegador no reconoce voz. Escríbelo.'}[err] || 'No se pudo escuchar. Intenta otra vez.';
+      const msg = {'not-allowed': 'Permite el uso del micrófono para esta app.', 'no-speech': 'No te escuché. Toca 🎤 o elige una opción.',
+        'network': 'La voz necesita internet. Elige una opción o escríbelo.', 'no-soportado': 'Este celular no reconoce voz. Escríbelo.'}[err] || 'No se pudo escuchar. Toca 🎤 otra vez.';
       if ($('#voz-estado')) $('#voz-estado').textContent = msg;
     },
-    onFin: () => { detenerVoz = null; $('#mic')?.classList.remove('on'); const e2 = $('#voz-estado'); if (e2 && e2.textContent === 'Te escucho…') e2.textContent = 'Toca el micrófono y habla'; },
+    onFin: () => { detenerVoz = null; $('#mic')?.classList.remove('on'); const e2 = $('#voz-estado'); if (e2 && e2.textContent === 'Te escucho…') e2.textContent = ''; },
   });
 }
-function continuarVoz() {
-  const texto = ($('#voz-texto')?.value || '').trim();
-  if (!texto) { toast('Primero di o escribe lo que quieres registrar'); return; }
-  if (detenerVoz) { detenerVoz(); detenerVoz = null; }
-  const d = Voz.interpretar(texto, {productos: catalogo(), clientes: personas('cliente'), proveedores: personas('proveedor'), hoy: hoyISO(), sumarDias: addDays});
-  if (vozPara) ajustarAPersona(d, texto, vozPara);
-  abrirForm({id: null, ...d}, texto);
+
+function guardarHist() { const {hist, ...rest} = W; W.hist.push(JSON.stringify(rest)); }
+function responderAsistente(raw) {
+  if (!W) return;
+  const texto = (raw || '').trim();
+  if (!texto) { toast('Di o escribe la respuesta, o elige una opción'); return; }
+  const paso = pasoActual(), P = PASOS[paso];
+  const t = Voz._numeros(texto);
+  const antes = JSON.stringify({...W, hist: 0});
+  guardarHist();
+  const r = P.entender.call(P, t, texto);
+  if (r === 'fin') return;
+  if (!r) {
+    W.hist.pop();
+    W.msg = `No entendí «${texto}». Elige una opción o dilo de otra forma.`;
+    W._decirAntes = 'No te entendí.';
+    pintarPaso(true);
+    return;
+  }
+  if (antes === JSON.stringify({...W, hist: 0})) W.hist.pop();
+  pintarPaso(true);
 }
-/* Desde el detalle de un cliente o proveedor: la persona ya está elegida y el tipo debe ser de su cuenta. */
-function ajustarAPersona(d, texto, para) {
-  const cli = para.rol === 'cliente', t = norm(texto);
-  const conItems = cli ? 'venta' : 'compra', sinItems = cli ? 'cobro' : 'pago';
-  if (d.items && d.items.some(i => i.pid)) d.tipo = conItems;   // mencionó productos
-  else {                                                         // solo un monto: es un pago de la deuda
-    d.tipo = sinItems;
-    if (!tieneValor(d.monto) && d.items) d.monto = num(d.items[0]?.total) || '';
-    delete d.items; delete d.concepto; delete d.pago;
-  }
-  if (d.tipo === conItems) {
-    d.pago = d.pago || 'contado';
-    if (cli && !/\bcontado\b/.test(t)) d.pago = 'credito';   // en la cuenta de un cliente, lo que se lleva es fiado
-  }
-  d.persona = para.nombre;
-  if (d.tipo === sinItems && !num(d.monto) && /\b(todo|toda|completo|completa|total)\b/.test(t)) {
-    const s = saldoDe(cli ? 'cobrar' : 'pagar', para.nombre);
-    if (s > 0) d.monto = s;
-  }
+function elegirAsistente(v) {
+  if (!W) return;
+  const P = PASOS[pasoActual()];
+  guardarHist();
+  P.elegir.call(P, isNaN(+v) || v === '' ? v : +v);
+  pintarPaso(true);
+}
+function atrasAsistente() {
+  if (!W || !W.hist.length) return;
+  const prev = JSON.parse(W.hist.pop());
+  W = {...prev, hist: W.hist};
+  pintarPaso(true);
+}
+function guardarAsistente() {
+  callarAsistente();
+  F = JSON.parse(JSON.stringify(borradorAsistente()));
+  W = null;
+  guardarForm();
+}
+
+function corregirAsistente() {
+  callarAsistente();
+  const d = borradorAsistente(); W = null;
+  abrirForm(d);
 }
 
 /* ================= Exportar y respaldo ================= */
@@ -1000,10 +1226,14 @@ const ACC = {
   nuevo: d => { const dr = nuevoDraft(d.t); if (d.persona) dr.persona = d.persona; abrirForm(dr); },
   editar: d => { const r = S.recs.get(d.id); if (r) abrirForm(r); },
   cerrar: () => cerrarHoja(),
-  voz: d => abrirVoz(d.persona ? {nombre: d.persona, rol: d.rol} : null),
-  'voz-repetir': () => abrirVoz(vozPara),
-  'voz-escuchar': () => escucharVoz(),
-  'voz-continuar': () => continuarVoz(),
+  voz: d => abrirAsistente({nombre: d.persona, rol: d.rol}),
+  'w-mic': () => escucharAsistente(),
+  'w-ok': () => responderAsistente($('#w-texto')?.value),
+  'w-op': d => elegirAsistente(d.v),
+  'w-atras': () => atrasAsistente(),
+  'w-guardar': () => guardarAsistente(),
+  'w-corregir': () => corregirAsistente(),
+  'w-mudo': () => { localStorage.setItem('voz-mudo', wMudo() ? '0' : '1'); if (!wMudo()) pintarPaso(true); else { callarAsistente(); pintarPaso(false); } },
   'set-tipo': d => cambiarTipo(d.v),
   'set-pago': d => { F.pago = d.v; repintarForm(); },
   'add-item': () => { F.items.push(itemVacio()); repintarForm(); const c = $('#hoja .hoja-cont'); c.scrollTop = c.scrollHeight; },
@@ -1123,3 +1353,8 @@ addEventListener('appinstalled', () => { S.instalable = null; render(); });
     sincronizar();
   });
 })();
+
+/* En el asistente de voz, «Enter» en el teclado = Siguiente */
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'w-texto') { e.preventDefault(); responderAsistente(e.target.value); }
+});

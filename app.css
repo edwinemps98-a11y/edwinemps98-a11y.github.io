@@ -208,3 +208,18 @@ nav button.on{color:var(--pri);font-weight:800}
 .avatar.prov{background:#e3ecf7;color:var(--compra)}
 .monto-col{text-align:right;flex-shrink:0}
 .monto-col small{display:block;color:var(--sub);font-size:12px}
+
+/* Asistente de voz por preguntas */
+.chips.wrap{flex-wrap:wrap;overflow:visible;justify-content:center}
+.w-preg{font-size:22px;font-weight:750;text-align:center;margin:14px 4px 6px;line-height:1.25}
+.w-resumen{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14.5px}
+.w-resumen>b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--sub);margin-bottom:2px}
+.w-item{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+.w-item small{color:var(--sub)}
+.w-total{border-top:1px dashed var(--line);margin-top:4px;padding-top:6px;font-weight:700}
+.w-resp{display:flex;align-items:center;gap:10px;margin-top:12px}
+.w-resp input{flex:1;min-width:0;padding:13px 12px;border:1.5px solid var(--line);border-radius:12px;font-size:18px;background:#fff}
+.w-resp .btn{width:auto;padding:12px 18px;font-size:20px;margin:0}
+.mic.chico{width:58px;height:58px;font-size:26px;margin:0;flex:none}
+.mic.chico.on{animation:onda 1.2s infinite}
+button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
