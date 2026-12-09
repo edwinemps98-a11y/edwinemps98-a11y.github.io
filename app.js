@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.8.3';
+const VERSION = '1.8.4';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -340,9 +340,16 @@ const desplegable = (k, titulo, n, cuerpo, cls = '', abierta = true, extra = '')
 document.addEventListener('toggle', e => { const el = e.target; if (el.matches && el.matches('details.desp[data-k]')) S.cerrados[el.dataset.k] = !el.open; }, true);
 
 /* Movimientos del día como lista desplegable (Proveedores, Clientes, Gastos con su total). Igual en Inicio y en Cuaderno. */
+/* Orden dentro de cada grupo: por nombre del cliente o proveedor (A→Z); los registros sin nombre al final. Gastos por concepto. */
+function porPersona(a, b) {
+  const clave = r => norm(r.persona || (r.tipo === 'gasto' ? r.concepto : '')).replace(/^(sra|sr|srta|don|dona|senora|senor|senorita)\.?\s+/, '');
+  const na = clave(a), nb = clave(b);
+  if (!na !== !nb) return na ? -1 : 1;
+  return na.localeCompare(nb, 'es') || (b.creado || 0) - (a.creado || 0);
+}
 function htmlMovsDia(recs) {
   return desplegable('cuaderno-movs', 'Movimientos del día', recs.length, recs.length
-    ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f); if (!rs.length) return '';
+    ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f).sort(porPersona); if (!rs.length) return '';
         const tot = r2(rs.reduce((a, r) => a + totalRec(r), 0));
         return desplegable('cuaderno-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub', false, `<b class="desp-tot">${soles(tot)}</b>`); }).join('')
     : '<div class="vacio">No hay registros este día.</div>', 'principal');
