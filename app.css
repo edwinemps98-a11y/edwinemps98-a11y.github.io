@@ -243,3 +243,11 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .desp.sub>summary{padding:12px;font-size:15px}
 .desp-tot{font-size:15px;font-variant-numeric:tabular-nums}
 .desp.sub>.lista{margin-top:2px}
+
+/* Detalle de productos en cada movimiento */
+.rec.con-items{flex-wrap:wrap;row-gap:4px}
+.rec-items{list-style:none;margin:0;padding:6px 0 0 2px;font-size:14px;color:var(--sub);flex-basis:100%;border-top:1px dashed #eee5d9}
+.rec-items li{display:flex;justify-content:space-between;gap:8px;padding:1px 0}
+.rec-items li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rec-items li span::before{content:'• '}
+.rec-items li b{font-weight:600;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap}
