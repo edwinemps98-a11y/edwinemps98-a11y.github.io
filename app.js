@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.9.4';
+const VERSION = '1.9.5';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -993,9 +993,12 @@ function abrirCuenta(clase, k) {
     ${cobrar ? '' : `<div class="fila-btns">
       <button class="btn" data-act="nuevo" data-t="compra" data-persona="${esc(c.nombre)}">🚚 Nueva compra</button>
       <button class="btn pri" data-act="nuevo" data-t="pago" data-persona="${esc(c.nombre)}">🤝 Pagar</button></div>`}
-    ${cobrar && c.saldo > 0 ? `<div class="fila-btns"><button class="btn wa" data-act="whatsapp" data-k="${esc(c.k)}">Enviar detalle por WhatsApp</button></div>` : ''}
+    ${cobrar && c.saldo > 0 ? `<div class="wa-previa"><div class="wa-tit">💬 Detalle a enviar por WhatsApp</div>
+      <div class="wa-msg">${esc(mensajeDeuda(c)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div>
+      <button class="btn wa" data-act="whatsapp" data-k="${esc(c.k)}">Enviar por WhatsApp</button></div>` : ''}
     ${dir && dir.tel ? `<p class="ayuda" style="text-align:center">📞 ${esc(dir.tel)}</p>` : ''}
-    <h2 class="sec">Historial</h2>${filas ? `<div class="lista">${filas}</div>` : '<div class="vacio">Todavía no hay movimientos.<br>Toca «Registrar» para anotar el primero.</div>'}
+    ${filas ? desplegable('cuenta-hist', '📜 Historial', movs.length, `<div class="lista">${filas}</div>`, 'principal', false)
+      : '<h2 class="sec">Historial</h2><div class="vacio">Todavía no hay movimientos.<br>Toca «Registrar» para anotar el primero.</div>'}
     ${dir && !movs.length ? `<div class="fila-btns"><button class="btn peligro" data-act="persona-quitar" data-rol="${rol}" data-k="${esc(k)}">Quitar de la lista</button></div>` : ''}`);
 }
 

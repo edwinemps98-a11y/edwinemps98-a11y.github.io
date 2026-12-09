@@ -273,3 +273,9 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .desp-tot.pos{color:var(--pos)}
 .desp-tot.neg{color:var(--neg)}
 .desp.principal>summary .desp-tot{font-size:15px;text-transform:none;letter-spacing:0}
+
+/* Vista previa del mensaje de WhatsApp en el detalle del cliente */
+.wa-previa{background:#e7f6ec;border:1px solid #b9e2c7;border-radius:14px;padding:12px;margin:10px 0}
+.wa-tit{font-weight:700;font-size:14px;color:#1f6b3d;margin-bottom:8px}
+.wa-msg{background:#fff;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.45;white-space:pre-wrap;margin-bottom:10px;color:var(--txt)}
+.wa-previa .btn.wa{width:100%}
