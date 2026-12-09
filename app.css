@@ -268,3 +268,8 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .semana-rango small{display:block;font-size:11.5px;color:var(--sub);font-weight:600}
 .semana-t tr[data-act]{cursor:pointer}
 .semana-t tr.futuro td{color:#c9bfb2}
+
+/* Totales con signo en Movimientos del día */
+.desp-tot.pos{color:var(--pos)}
+.desp-tot.neg{color:var(--neg)}
+.desp.principal>summary .desp-tot{font-size:15px;text-transform:none;letter-spacing:0}

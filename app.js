@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.9.2';
+const VERSION = '1.9.3';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -447,12 +447,16 @@ function porPersona(a, b) {
   if (!na !== !nb) return na ? -1 : 1;
   return na.localeCompare(nb, 'es') || (b.creado || 0) - (a.creado || 0);
 }
+/* Entradas (+): ventas, fiados y cobros. Salidas (−): compras, pagos y gastos. */
+const signoMov = r => (r.tipo === 'venta' || r.tipo === 'cobro') ? totalRec(r) : -totalRec(r);
+const htmlNeto = (v, cls = 'desp-tot') => `<b class="${cls} ${v > 0.004 ? 'pos' : v < -0.004 ? 'neg' : ''}">${v > 0.004 ? '+ ' : v < -0.004 ? '− ' : ''}${soles(Math.abs(v))}</b>`;
 function htmlMovsDia(recs) {
+  const neto = r2(recs.reduce((a, r) => a + signoMov(r), 0));
   return desplegable('cuaderno-movs', 'Movimientos del día', recs.length, recs.length
     ? GRUPOS_MOVS.map(([tit, f], i) => { const rs = recs.filter(f).sort(porPersona); if (!rs.length) return '';
-        const tot = r2(rs.reduce((a, r) => a + totalRec(r), 0));
-        return desplegable('cuaderno-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub', false, `<b class="desp-tot">${soles(tot)}</b>`); }).join('')
-    : '<div class="vacio">No hay registros este día.</div>', 'principal');
+        const tot = r2(rs.reduce((a, r) => a + signoMov(r), 0));
+        return desplegable('cuaderno-g' + i, tit, rs.length, listaRecs(rs, ''), 'sub', false, htmlNeto(tot)); }).join('')
+    : '<div class="vacio">No hay registros este día.</div>', 'principal', true, recs.length ? htmlNeto(neto) : '');
 }
 
 function vMovs() {
