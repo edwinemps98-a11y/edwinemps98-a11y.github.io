@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.10.1';
+const VERSION = '1.10.2';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -597,9 +597,15 @@ function abrirEditarCaja(d) {
 }
 
 const haceDias = n => n === 0 ? 'hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`;
+/* Proveedor: todo lo comprado (a crédito y al contado) y todo lo pagado (pagos y compras al contado). Lo que debes es la diferencia. */
+function compradoPagado(c) {
+  const contado = r2(activos().filter(r => r.tipo === 'compra' && r.pago !== 'credito' && norm(r.persona) === c.k).reduce((a, r) => a + totalRec(r), 0));
+  return {comprado: r2((c.deuda || 0) + contado), pagado: r2((c.abonado || 0) + contado)};
+}
 function filaCuenta(c, clase) {
   const cobrar = clase === 'cobrar', dias = c.desde ? diasEntre(c.desde, hoyISO()) : 0;
-  const sub = c.saldo < 0 ? 'Tiene saldo a favor' : c.desde ? `${cobrar ? 'Debe' : 'Le debes'} desde ${fechaCorta(c.desde)} · ${haceDias(dias)}` : '';
+  let sub = c.saldo < 0 ? 'Tiene saldo a favor' : c.desde ? `${cobrar ? 'Debe' : 'Le debes'} desde ${fechaCorta(c.desde)} · ${haceDias(dias)}` : '';
+  if (!cobrar) { const cp = compradoPagado(c); sub = `Compré ${soles(cp.comprado)} − Pagué ${soles(cp.pagado)}${sub ? '<br>' + sub : ''}`; }
   return `<button class="persona" data-act="cuenta" data-clase="${clase}" data-k="${esc(c.k)}">
     <span class="avatar">${esc(inicial(c.nombre))}</span>
     <span style="flex:1;min-width:0"><b>${esc(c.nombre)}</b><small class="${dias > 15 ? 'viejo' : ''}">${sub}</small></span>
@@ -651,7 +657,9 @@ function vCuentas() {
     <button class="${!cobrar ? 'on' : ''}" data-act="cuentas-tab" data-v="pagar">Debo (proveedores)</button>
   </div>
   <div class="saldo-grande"><span>${cobrar ? 'Total que te deben' : 'Total que debes'}</span><b style="color:${cobrar ? 'var(--fiado)' : 'var(--compra)'}">${soles(total)}</b>
-    <span>${lista.length} ${lista.length === 1 ? 'persona' : 'personas'}${otros.length ? ` · ${otros.length} al día` : ''}</span></div>
+    <span>${lista.length} ${lista.length === 1 ? 'persona' : 'personas'}${otros.length ? ` · ${otros.length} al día` : ''}</span>
+    ${!cobrar && lista.length ? (() => { const t = lista.map(compradoPagado).reduce((a, x) => ({comprado: a.comprado + x.comprado, pagado: a.pagado + x.pagado}), {comprado: 0, pagado: 0});
+      return `<span style="display:block;margin-top:4px">Compré ${soles(t.comprado)} − Pagué ${soles(t.pagado)}</span>`; })() : ''}</div>
   ${lista.length ? `<div class="lista">${filas}</div>` : `<div class="vacio">${cobrar ? 'Nadie te debe. 🎉<br>Los fiados aparecerán aquí.' : 'No debes nada a proveedores.'}</div>`}
   ${otros.length ? `<h2 class="sec">${cobrar ? 'Otros clientes' : 'Otros proveedores'} <span>${otros.length}</span></h2>
     <div class="lista">${otros.map(x => cobrar ? filaCuenta(x, 'cobrar') : filaProveedor(x)).join('')}</div>` : ''}
@@ -1061,6 +1069,7 @@ function abrirCuenta(clase, k) {
     <div class="saldo-grande"><span>${Math.abs(c.saldo) < 0.005 ? 'Al día' : c.saldo < 0 ? 'Saldo a favor' : cobrar ? 'Debe' : 'Le debes'}</span>
       <b style="color:${c.saldo <= 0 ? 'var(--pos)' : cobrar ? 'var(--fiado)' : 'var(--compra)'}">${soles(Math.abs(c.saldo))}</b>
       <span>${c.desde ? `Desde el ${fechaLarga(c.desde)} (${haceDias(dias)})` : 'Está al día'}</span>
+      ${!cobrar && c.cargos ? (() => { const cp = compradoPagado(c); return `<span style="display:block;margin-top:4px">Compré ${soles(cp.comprado)} − Pagué ${soles(cp.pagado)}</span>`; })() : ''}
       ${!cobrar ? `<span style="display:block;margin-top:4px">Compras este mes: <b style="display:inline;font-size:15px">${soles(comprasMes)}</b></span>` : ''}</div>
     <button class="voz-btn" style="margin:0 0 2px" data-act="voz" data-persona="${esc(c.nombre)}" data-rol="${cobrar ? 'cliente' : 'proveedor'}"><span>🎤</span> Registrar</button>
     ${cobrar ? '' : `<div class="fila-btns">
