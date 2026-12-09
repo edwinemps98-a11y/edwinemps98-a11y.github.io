@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.9.1';
+const VERSION = '1.9.2';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -730,7 +730,9 @@ function vAjustes() {
     <p class="ayuda">Guarda una copia de vez en cuando (por ejemplo, envíatela por WhatsApp o al correo).</p>
     <div class="fila-btns"><button class="btn" data-act="exportar">📊 Todo a Excel</button><button class="btn" data-act="respaldo">💾 Copia de seguridad</button></div>
     <div class="fila-btns"><button class="btn" data-act="restaurar">📥 Restaurar una copia</button></div>
-    <input type="file" id="archivo-restaurar" accept=".json,application/json" hidden></div>
+    <input type="file" id="archivo-restaurar" accept=".json,application/json" hidden>
+    ${nDemo() ? `<div class="fila-btns"><button class="btn peligro" data-act="demo-borrar">🧹 Borrar datos de ejemplo (${nDemo()})</button></div>
+      <p class="ayuda">Solo borra los registros inventados para probar la app. Los registros reales no se tocan.</p>` : ''}</div>
   <p class="ayuda" style="text-align:center">Cuaderno del Puesto · versión ${VERSION} · ${S.recs.size} registros guardados</p>`;
 }
 
@@ -1338,6 +1340,14 @@ function corregirAsistente() {
 }
 
 /* ================= Exportar y respaldo ================= */
+/* Datos de ejemplo (llevan demo: true): se pueden borrar todos juntos sin tocar los registros reales. */
+const nDemo = () => [...S.recs.values()].filter(r => r.demo && !r.del).length;
+async function borrarDemo() {
+  const now = Date.now(), cambios = [];
+  for (const r of S.recs.values()) if (r.demo && !r.del) { const x = {...r, del: true, act: now, pend: 1}; S.recs.set(r.id, x); cambios.push(x); }
+  await DB.putMany(cambios); render(); programarSync();
+  toast(`Datos de ejemplo borrados: ${cambios.length} ✓`);
+}
 async function entregarArchivo(nombre, contenido, mime) {
   const blob = new Blob([contenido], {type: mime});
   const file = new File([blob], nombre, {type: mime});
@@ -1467,6 +1477,11 @@ const ACC = {
   respaldo: () => entregarArchivo(`respaldo-cuaderno-${hoyISO()}.json`,
     JSON.stringify({app: 'cuaderno-puesto', version: VERSION, exportado: new Date().toISOString(), registros: [...S.recs.values()].map(({pend, ...r}) => r)}), 'application/json'),
   restaurar: () => $('#archivo-restaurar').click(),
+  'demo-borrar': () => abrirHoja(`${cabHoja('Borrar datos de ejemplo')}
+    <p class="ayuda" style="font-size:15px">Se borrarán <b>${nDemo()} registros inventados</b> para probar la app. Los registros reales de tu cuaderno no se tocan.</p>
+    <button class="btn peligro" data-act="demo-borrar-ok">🧹 Sí, borrar los datos de ejemplo</button>
+    <div class="fila-btns"><button class="btn" data-act="cerrar">Cancelar</button></div>`),
+  'demo-borrar-ok': () => { cerrarHoja(); borrarDemo(); },
   'guardar-autor': () => { S.cfg.autor = $('#cfg-autor').value.trim(); guardarCfg(); toast('Nombre guardado ✓'); },
   'guardar-sync': () => {
     const url = $('#cfg-url').value.trim(), clave = $('#cfg-clave').value.trim();
