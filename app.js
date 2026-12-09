@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -329,7 +329,7 @@ function panelInicio(recs) {
       ['🧾 Gastos', r => r.tipo === 'gasto']];
     cuerpo = grupos.map(([tit, f]) => { const rs = recs.filter(f); return rs.length ? `<h2 class="sec grupo">${tit} <span>${rs.length}</span></h2>${listaRecs(rs, '')}` : ''; }).join('');
   }
-  return `<div class="seg panel-tabs">${tab('movs', 'Movimientos del día', recs.length)}${tab('clientes', 'Clientes', deudores.length)}${tab('proveedores', 'Proveedores', provs.filter(p => p.saldo > 0.004).length)}</div>
+  return `<div class="seg panel-tabs">${tab('movs', 'Movimientos del día', recs.length)}${tab('proveedores', 'Proveedores', provs.filter(p => p.saldo > 0.004).length)}${tab('clientes', 'Clientes', deudores.length)}</div>
     <div class="panel-cuerpo">${cuerpo}</div>`;
 }
 
