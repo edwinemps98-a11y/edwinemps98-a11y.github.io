@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.9.5';
+const VERSION = '1.9.6';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -993,9 +993,9 @@ function abrirCuenta(clase, k) {
     ${cobrar ? '' : `<div class="fila-btns">
       <button class="btn" data-act="nuevo" data-t="compra" data-persona="${esc(c.nombre)}">🚚 Nueva compra</button>
       <button class="btn pri" data-act="nuevo" data-t="pago" data-persona="${esc(c.nombre)}">🤝 Pagar</button></div>`}
-    ${cobrar && c.saldo > 0 ? `<div class="wa-previa"><div class="wa-tit">💬 Detalle a enviar por WhatsApp</div>
-      <div class="wa-msg">${esc(mensajeDeuda(c)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div>
-      <button class="btn wa" data-act="whatsapp" data-k="${esc(c.k)}">Enviar por WhatsApp</button></div>` : ''}
+    ${c.saldo > 0 && c.pendientes ? `<div class="wa-previa"><div class="wa-tit">💬 Detalle a enviar por WhatsApp</div>
+      <div class="wa-msg">${esc(mensajeDeuda(c, !cobrar)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div>
+      <button class="btn wa" data-act="whatsapp" data-clase="${clase}" data-k="${esc(c.k)}">Enviar por WhatsApp</button></div>` : ''}
     ${dir && dir.tel ? `<p class="ayuda" style="text-align:center">📞 ${esc(dir.tel)}</p>` : ''}
     ${filas ? desplegable('cuenta-hist', '📜 Historial', movs.length, `<div class="lista">${filas}</div>`, 'principal', false)
       : '<h2 class="sec">Historial</h2><div class="vacio">Todavía no hay movimientos.<br>Toca «Registrar» para anotar el primero.</div>'}
@@ -1026,13 +1026,13 @@ function guardarPersonaNueva(rol) {
   toast(`${cli ? 'Cliente' : 'Proveedor'} agregado ✓`);
 }
 
-function mensajeDeuda(c) {
+function mensajeDeuda(c, proveedor) {
   const lineas = c.pendientes.map(({r, resta}) => {
     const det = r.items.map(i => `${num(i.cant) ? fmtCant(i.cant) + ' ' + i.u + ' ' : ''}${i.p}`).join(', ');
     const t = totalRec(r);
     return `• ${fechaCorta(r.fecha)}: ${det} — ${soles(t)}${resta < t - 0.005 ? ` (queda ${soles(resta)})` : ''}`;
   });
-  return `Hola ${c.nombre}, le envío el detalle de su cuenta:\n${lineas.join('\n')}\n\n*Total pendiente: ${soles(c.saldo)}*\n¡Gracias!`;
+  return `Hola ${c.nombre}, le envío el detalle de ${proveedor ? 'lo que le debo' : 'su cuenta'}:\n${lineas.join('\n')}\n\n*Total pendiente: ${soles(c.saldo)}*\n¡Gracias!`;
 }
 
 /* ================= Productos ================= */
@@ -1465,7 +1465,8 @@ const ACC = {
   'ir-dia': d => { S.dia = d.d; S.cuadernoTab = 'dia'; render(); scrollTo(0, 0); },
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
-  whatsapp: d => { const c = cuentas('cobrar').find(x => x.k === d.k); if (c) open(urlWhatsApp(enDirectorio('cliente', d.k)?.tel, mensajeDeuda(c)), '_blank'); },
+  whatsapp: d => { const prov = d.clase === 'pagar', c = cuentas(prov ? 'pagar' : 'cobrar').find(x => x.k === d.k);
+    if (c) open(urlWhatsApp(enDirectorio(prov ? 'proveedor' : 'cliente', d.k)?.tel, mensajeDeuda(c, prov)), '_blank'); },
   'items-toggle': (d, el) => {
     const abierto = !S.itemsAbiertos.has(d.id);
     if (abierto) S.itemsAbiertos.add(d.id); else S.itemsAbiertos.delete(d.id);
