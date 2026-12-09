@@ -223,3 +223,8 @@ nav button.on{color:var(--pri);font-weight:800}
 .mic.chico{width:58px;height:58px;font-size:26px;margin:0;flex:none}
 .mic.chico.on{animation:onda 1.2s infinite}
 button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
+
+/* Panel: grupos de movimientos y botón agregar persona */
+.sec.grupo{margin:14px 2px 6px}
+.panel-cuerpo>.sec.grupo:first-child{margin-top:4px}
+.btn.agregar{margin-top:12px;border-style:dashed}

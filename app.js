@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.5.2';
+const VERSION = '1.6.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -211,8 +211,14 @@ function personas(rol) {
     const k = norm(r.persona), p = m.get(k);
     if (!p || r.act > p.act) m.set(k, {nombre: r.persona, act: r.act});
   }
+  for (const p of directorio()) if (p.rol === rol && !m.has(norm(p.nombre))) m.set(norm(p.nombre), {nombre: p.nombre, act: 0});
   return [...m.values()].sort((a, b) => b.act - a.act).map(x => x.nombre);
 }
+/* Clientes y proveedores agregados a mano (aunque todavía no tengan movimientos). Registro 'personas'. */
+function directorio() { const r = S.recs.get('personas'); return r && !r.del && Array.isArray(r.lista) ? r.lista : []; }
+const enDirectorio = (rol, k) => directorio().find(p => p.rol === rol && norm(p.nombre) === k);
+const urlWhatsApp = (tel, txt) => { let n = String(tel || '').replace(/\D/g, ''); if (n.length === 9) n = '51' + n;
+  return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`; };
 
 function ultimoPrecio(tipo, pid) {
   let best = null;
@@ -305,15 +311,23 @@ function panelInicio(recs) {
   if (t === 'clientes') {
     const total = r2(deudores.reduce((a, c) => a + c.saldo, 0));
     cuerpo = `<div class="panel-total"><span>Te deben en total</span><b style="color:var(--fiado)">${soles(total)}</b></div>
-      ${deudores.length ? `<div class="lista">${deudores.map(c => filaCuenta(c, 'cobrar')).join('')}</div>` : '<div class="vacio">Nadie te debe. 🎉<br>Los clientes con fiado aparecerán aquí.</div>'}`;
+      ${deudores.length ? `<div class="lista">${deudores.map(c => filaCuenta(c, 'cobrar')).join('')}</div>` : '<div class="vacio">Nadie te debe. 🎉</div>'}
+      ${otrosClientes().length ? `<h2 class="sec">Otros clientes <span>${otrosClientes().length}</span></h2><div class="lista">${otrosClientes().map(c => filaCuenta(c, 'cobrar')).join('')}</div>` : ''}
+      <button class="btn agregar" data-act="persona-nueva" data-rol="cliente">➕ Agregar cliente</button>`;
   } else if (t === 'proveedores') {
     const debo = r2(provs.reduce((a, p) => a + Math.max(0, p.saldo), 0));
     const mes = r2(provs.reduce((a, p) => a + p.comprasMes, 0));
     cuerpo = `<div class="panel-total doble"><div><span>Debes en total</span><b style="color:var(--compra)">${soles(debo)}</b></div>
       <div><span>Compras este mes</span><b>${soles(mes)}</b></div></div>
-      ${provs.length ? `<div class="lista">${provs.map(filaProveedor).join('')}</div>` : '<div class="vacio">Todavía no hay compras a proveedores.<br>Aparecerán aquí al registrar una compra.</div>'}`;
-  } else {
+      ${provs.length ? `<div class="lista">${provs.map(filaProveedor).join('')}</div>` : '<div class="vacio">Todavía no tienes proveedores.</div>'}
+      <button class="btn agregar" data-act="persona-nueva" data-rol="proveedor">➕ Agregar proveedor</button>`;
+  } else if (!recs.length) {
     cuerpo = listaRecs(recs, 'Todavía no hay registros hoy.<br>Para anotar, toca un cliente o proveedor, o ve a «Cuaderno».');
+  } else {
+    // Primero lo de proveedores, luego lo de clientes y al final los gastos
+    const grupos = [['🚚 Proveedores', r => r.tipo === 'compra' || r.tipo === 'pago'], ['👥 Clientes', r => r.tipo === 'venta' || r.tipo === 'cobro'],
+      ['🧾 Gastos', r => r.tipo === 'gasto']];
+    cuerpo = grupos.map(([tit, f]) => { const rs = recs.filter(f); return rs.length ? `<h2 class="sec grupo">${tit} <span>${rs.length}</span></h2>${listaRecs(rs, '')}` : ''; }).join('');
   }
   return `<div class="seg panel-tabs">${tab('movs', 'Movimientos del día', recs.length)}${tab('clientes', 'Clientes', deudores.length)}${tab('proveedores', 'Proveedores', provs.filter(p => p.saldo > 0.004).length)}</div>
     <div class="panel-cuerpo">${cuerpo}</div>`;
@@ -427,7 +441,14 @@ function filaCuenta(c, clase) {
   return `<button class="persona" data-act="cuenta" data-clase="${clase}" data-k="${esc(c.k)}">
     <span class="avatar">${esc(inicial(c.nombre))}</span>
     <span style="flex:1;min-width:0"><b>${esc(c.nombre)}</b><small class="${dias > 15 ? 'viejo' : ''}">${sub}</small></span>
-    <b class="monto num" style="color:${c.saldo < 0 ? 'var(--pos)' : cobrar ? 'var(--fiado)' : 'var(--compra)'}">${soles(Math.abs(c.saldo))}</b></button>`;
+    <b class="monto num" style="color:${c.saldo < 0.005 ? 'var(--pos)' : cobrar ? 'var(--fiado)' : 'var(--compra)'}">${Math.abs(c.saldo) < 0.005 ? 'Al día' : soles(Math.abs(c.saldo))}</b></button>`;
+}
+/* Clientes que no deben: los que pagaron todo, compraron al contado con nombre o se agregaron a mano. */
+function otrosClientes() {
+  const m = new Map(), cs = cuentas('cobrar');
+  for (const c of cs) if (c.saldo <= 0.004) m.set(c.k, c);
+  for (const n of personas('cliente')) { const k = norm(n); if (!m.has(k) && !cs.some(c => c.k === k)) m.set(k, {k, nombre: n, saldo: 0, desde: null}); }
+  return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 }
 /* Todos los proveedores a los que se compró: compras del mes, última compra y cuánto se les debe. */
 function proveedoresResumen() {
@@ -440,6 +461,7 @@ function proveedoresResumen() {
     if (r.act > p.act) { p.act = r.act; p.nombre = r.persona; }
     if (r.tipo === 'compra') { if (r.fecha.startsWith(mes)) p.comprasMes += totalRec(r); if (r.fecha > p.ultima) p.ultima = r.fecha; }
   }
+  for (const p of directorio()) if (p.rol === 'proveedor' && !m.has(norm(p.nombre))) m.set(norm(p.nombre), {k: norm(p.nombre), nombre: p.nombre, act: 0, comprasMes: 0, ultima: '', saldo: 0});
   for (const c of cuentas('pagar')) if (m.has(c.k)) m.get(c.k).saldo = c.saldo;
   return [...m.values()].map(p => ({...p, comprasMes: r2(p.comprasMes)}))
     .sort((a, b) => (b.saldo > 0.004) - (a.saldo > 0.004) || b.saldo - a.saldo || b.ultima.localeCompare(a.ultima));
@@ -801,15 +823,20 @@ document.addEventListener('change', e => {
 function abrirCuenta(clase, k) {
   const cobrar = clase === 'cobrar';
   let c = cuentas(clase).find(x => x.k === k);
-  const contado = cobrar ? [] : activos().filter(r => r.tipo === 'compra' && r.pago !== 'credito' && norm(r.persona) === k);
-  if (!c && contado.length) c = {k, nombre: contado[0].persona, cargos: [], abonos: [], saldo: 0, desde: null};
-  if (!c) { cerrarHoja(); return; }
+  const rol = cobrar ? 'cliente' : 'proveedor';
+  const contado = activos().filter(r => r.tipo === (cobrar ? 'venta' : 'compra') && r.pago !== 'credito' && norm(r.persona) === k);
+  if (!c) {
+    const nombre = contado[0]?.persona || personas(rol).find(n => norm(n) === k);
+    if (!nombre) { cerrarHoja(); return; }
+    c = {k, nombre, cargos: [], abonos: [], saldo: 0, desde: null};
+  }
+  const dir = enDirectorio(rol, k);
   const movs = [...c.cargos.map(r => ({r, cargo: true})), ...c.abonos.map(r => ({r, cargo: false})), ...contado.map(r => ({r, contado: true}))]
     .sort((a, b) => ordenDesc(a.r, b.r));
   const filas = movs.map(({r, cargo, contado: cont}) => {
     const det = r.items ? r.items.map(i => `${num(i.cant) ? fmtCant(i.cant) + ' ' + i.u + ' ' : ''}${i.p}`).join(', ') : (r.autor ? `Anotó: ${r.autor}` : 'Abono');
-    const tag = cont ? 'compra' : cargo ? (cobrar ? 'fiado' : 'credito') : (cobrar ? 'cobro' : 'pago');
-    const tit = cont ? 'Compra al contado' : cargo ? (cobrar ? 'Se llevó' : 'Compra a crédito') : (cobrar ? 'Pagó' : 'Pagaste');
+    const tag = cont ? (cobrar ? 'venta' : 'compra') : cargo ? (cobrar ? 'fiado' : 'credito') : (cobrar ? 'cobro' : 'pago');
+    const tit = cont ? (cobrar ? 'Compró al contado' : 'Compra al contado') : cargo ? (cobrar ? 'Se llevó' : 'Compra a crédito') : (cobrar ? 'Pagó' : 'Pagaste');
     return `<button class="rec" data-act="editar" data-id="${esc(r.id)}"><span class="tag ${tag}">${fechaCorta(r.fecha)}</span>
       <span class="rec-main"><b>${tit}</b><small>${esc(det)}${r.nota ? ' · ' + esc(r.nota) : ''}</small></span>
       <span class="monto ${cargo || cont ? 'sal' : 'ent'}">${cargo || cont ? '' : '− '}${soles(totalRec(r))}</span></button>`;
@@ -826,7 +853,33 @@ function abrirCuenta(clase, k) {
       <button class="btn" data-act="nuevo" data-t="compra" data-persona="${esc(c.nombre)}">🚚 Nueva compra</button>
       <button class="btn pri" data-act="nuevo" data-t="pago" data-persona="${esc(c.nombre)}">🤝 Pagar</button></div>`}
     ${cobrar && c.saldo > 0 ? `<div class="fila-btns"><button class="btn wa" data-act="whatsapp" data-k="${esc(c.k)}">Enviar detalle por WhatsApp</button></div>` : ''}
-    <h2 class="sec">Historial</h2><div class="lista">${filas}</div>`);
+    ${dir && dir.tel ? `<p class="ayuda" style="text-align:center">📞 ${esc(dir.tel)}</p>` : ''}
+    <h2 class="sec">Historial</h2>${filas ? `<div class="lista">${filas}</div>` : '<div class="vacio">Todavía no hay movimientos.<br>Toca «Registrar» para anotar el primero.</div>'}
+    ${dir && !movs.length ? `<div class="fila-btns"><button class="btn peligro" data-act="persona-quitar" data-rol="${rol}" data-k="${esc(k)}">Quitar de la lista</button></div>` : ''}`);
+}
+
+function abrirPersonaNueva(rol) {
+  const cli = rol === 'cliente';
+  abrirHoja(`${cabHoja(cli ? 'Agregar cliente' : 'Agregar proveedor')}
+    <label class="campo"><span>Nombre</span><input id="pn-nombre" placeholder="${cli ? 'Ej.: Sra. Rosa' : 'Ej.: Avícola San Juan'}" autocapitalize="words" autocomplete="off"></label>
+    <label class="campo"><span>Celular (opcional, para WhatsApp)</span><input id="pn-tel" inputmode="tel" placeholder="Ej.: 987654321" autocomplete="off"></label>
+    <p class="error" id="form-error"></p>
+    <button class="btn pri" data-act="persona-guardar" data-rol="${rol}">✓ Guardar</button>`);
+  setTimeout(() => $('#pn-nombre')?.focus(), 250);
+}
+function guardarPersonaNueva(rol) {
+  const cli = rol === 'cliente';
+  let nombre = ($('#pn-nombre')?.value || '').trim().replace(/\s+/g, ' ');
+  const tel = ($('#pn-tel')?.value || '').trim();
+  if (!nombre) return errorForm('Escribe el nombre.');
+  nombre = nombre.replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
+  const k = norm(nombre);
+  const ya = personas(rol).find(n => norm(n) === k);
+  if (ya) { abrirCuenta(cli ? 'cobrar' : 'pagar', k); toast(`${ya} ya estaba en tu lista`); return; }
+  const r = S.recs.get('personas') || {id: 'personas', tipo: 'config'};
+  saveRec({...r, del: false, lista: [...directorio(), {nombre, rol, tel}]});
+  abrirCuenta(cli ? 'cobrar' : 'pagar', k);
+  toast(`${cli ? 'Cliente' : 'Proveedor'} agregado ✓`);
 }
 
 function mensajeDeuda(c) {
@@ -1250,7 +1303,14 @@ const ACC = {
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
   'inicio-tab': d => { S.inicioTab = d.v; render(); },
-  whatsapp: d => { const c = cuentas('cobrar').find(x => x.k === d.k); if (c) open('https://wa.me/?text=' + encodeURIComponent(mensajeDeuda(c)), '_blank'); },
+  whatsapp: d => { const c = cuentas('cobrar').find(x => x.k === d.k); if (c) open(urlWhatsApp(enDirectorio('cliente', d.k)?.tel, mensajeDeuda(c)), '_blank'); },
+  'persona-nueva': d => abrirPersonaNueva(d.rol),
+  'persona-guardar': d => guardarPersonaNueva(d.rol),
+  'persona-quitar': d => {
+    const r = S.recs.get('personas'); if (!r) return;
+    saveRec({...r, lista: directorio().filter(p => !(p.rol === d.rol && norm(p.nombre) === d.k))});
+    cerrarHoja(); toast('Quitado de la lista');
+  },
   periodo: d => { if (d.p === 'otro' && S.periodo !== 'otro') S.rango = rangoPeriodo(S.periodo); S.periodo = d.p; render(); },
   exportar: d => {
     let recs = activos(), nombre = 'cuaderno-puesto-todo.csv';
