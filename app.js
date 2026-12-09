@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -292,7 +292,6 @@ function vInicio() {
     ${kpi('Me deben', porCobrar, 'Fiados pendientes · ver', '', 'cuentas')}
     ${kpi('Compras y gastos', o.compras + o.gastos, `Compras ${soles(o.compras)}<br>Gastos ${soles(o.gastos)}`)}
   </section>
-  <button class="voz-btn" data-act="voz"><span>🎤</span> Hablar para registrar</button>
   ${panelInicio(recs)}`;
 }
 
@@ -314,7 +313,7 @@ function panelInicio(recs) {
       <div><span>Compras este mes</span><b>${soles(mes)}</b></div></div>
       ${provs.length ? `<div class="lista">${provs.map(filaProveedor).join('')}</div>` : '<div class="vacio">Todavía no hay compras a proveedores.<br>Aparecerán aquí al registrar una compra.</div>'}`;
   } else {
-    cuerpo = listaRecs(recs, 'Todavía no hay registros hoy.<br>Toca «Hablar para registrar» para anotar.');
+    cuerpo = listaRecs(recs, 'Todavía no hay registros hoy.<br>Para anotar, toca un cliente o proveedor, o ve a «Cuaderno».');
   }
   return `<div class="seg panel-tabs">${tab('movs', 'Movimientos del día', recs.length)}${tab('clientes', 'Clientes', deudores.length)}${tab('proveedores', 'Proveedores', provs.filter(p => p.saldo > 0.004).length)}</div>
     <div class="panel-cuerpo">${cuerpo}</div>`;
