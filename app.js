@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.12.0';
+const VERSION = '1.13.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1086,7 +1086,7 @@ function abrirCuenta(clase, k) {
     ${c.saldo > 0 && c.pendientes ? `<div class="wa-previa"><div class="wa-tit">💬 Detalle a enviar por WhatsApp</div>
       ${cobrar ? `<div class="wa-msg">${esc(mensajeDeuda(c)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div>` : htmlTablaProveedor(c)}
       <button class="btn wa" data-act="whatsapp" data-clase="${clase}" data-k="${esc(c.k)}">Enviar por WhatsApp</button></div>` : ''}
-    ${dir && dir.tel ? `<p class="ayuda" style="text-align:center">📞 ${esc(dir.tel)}</p>` : ''}
+    <p class="ayuda" style="text-align:center">${dir && dir.tel ? `📞 ${esc(dir.tel)} · ` : ''}<button class="link" data-act="persona-editar" data-rol="${rol}" data-k="${esc(k)}">✏️ Editar nombre y celular</button></p>
     ${filas ? desplegable('cuenta-hist', '📜 Historial', movs.length, `<div class="lista">${filas}</div>`, 'principal', false)
       : '<h2 class="sec">Historial</h2><div class="vacio">Todavía no hay movimientos.<br>Toca «Registrar» para anotar el primero.</div>'}
     ${dir && !movs.length ? `<div class="fila-btns"><button class="btn peligro" data-act="persona-quitar" data-rol="${rol}" data-k="${esc(k)}">Quitar de la lista</button></div>` : ''}`);
@@ -1116,6 +1116,52 @@ function abrirDeudaAnterior(r) {
     <p class="error" id="form-error"></p>
     <button class="btn pri" style="width:100%" data-act="deuda-guardar" data-id="${esc(r.id)}">Guardar</button>
     <div class="fila-btns"><button class="btn peligro" data-act="deuda-borrar" data-id="${esc(r.id)}">Borrar</button></div>`);
+}
+/* ===== Editar nombre y celular de un cliente o proveedor =====
+   El nombre se cambia en todos sus registros; si el nombre nuevo ya es de otra persona, se juntan las dos cuentas. */
+const tiposDeRol = rol => rol === 'cliente' ? ['venta', 'cobro'] : ['compra', 'pago'];
+function abrirEditarPersona(rol, k) {
+  const cli = rol === 'cliente', dir = enDirectorio(rol, k);
+  const nombre = dir?.nombre || personas(rol).find(n => norm(n) === k) || '';
+  const n = activos().filter(r => tiposDeRol(rol).includes(r.tipo) && norm(r.persona) === k).length;
+  abrirHoja(`${cabHoja(cli ? 'Editar cliente' : 'Editar proveedor')}
+    <label class="campo"><span>Nombre</span><input id="pe-nombre" value="${esc(nombre)}" autocapitalize="words" autocomplete="off"></label>
+    <label class="campo"><span>Celular (opcional, para WhatsApp)</span><input id="pe-tel" inputmode="tel" value="${esc(dir?.tel || '')}" placeholder="Ej.: 987654321" autocomplete="off"></label>
+    <p class="ayuda">${n ? `El nombre se cambiará en sus ${n} registros. El saldo y el historial no cambian.` : 'Todavía no tiene registros.'}</p>
+    <p class="error" id="form-error"></p>
+    <button class="btn pri" style="width:100%" data-act="persona-editar-guardar" data-rol="${rol}" data-k="${esc(k)}">✓ Guardar</button>`);
+}
+async function guardarEditarPersona(rol, k, juntar) {
+  const cli = rol === 'cliente';
+  let nuevo = ($('#pe-nombre')?.value ?? S.editPend?.nuevo ?? '').trim().replace(/\s+/g, ' ');
+  const tel = ($('#pe-tel')?.value ?? S.editPend?.tel ?? '').trim();
+  if (!nuevo) return errorForm('Escribe el nombre.');
+  nuevo = nuevo.replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
+  const nk = norm(nuevo), otro = nk !== k ? personas(rol).find(n => norm(n) === nk) : null;
+  if (otro && !juntar) {
+    S.editPend = {nuevo: otro, tel};
+    abrirHoja(`${cabHoja('¿Juntar las cuentas?')}
+      <p class="ayuda" style="font-size:15px;margin-top:0">Ya tienes ${cli ? 'un cliente' : 'un proveedor'} llamado <b>${esc(otro)}</b>.</p>
+      <p class="ayuda" style="font-size:15px">Si son la misma persona, sus registros se juntan en una sola cuenta con el nombre <b>${esc(otro)}</b> y los saldos se suman.</p>
+      <button class="btn pri" style="width:100%" data-act="persona-juntar" data-rol="${rol}" data-k="${esc(k)}">Sí, son la misma persona</button>
+      <div class="fila-btns"><button class="btn" data-act="persona-editar" data-rol="${rol}" data-k="${esc(k)}">No, cambiar el nombre</button></div>`);
+    return;
+  }
+  if (otro) nuevo = otro;
+  S.editPend = null;
+  const ahora = Date.now(), cambios = [];
+  for (const r of S.recs.values()) if (!r.del && tiposDeRol(rol).includes(r.tipo) && norm(r.persona) === k && r.persona !== nuevo) {
+    const x = {...r, persona: nuevo, act: ahora, pend: 1}; S.recs.set(r.id, x); cambios.push(x);
+  }
+  // Lista de clientes y proveedores: se quita el nombre viejo y queda el nuevo con su celular.
+  const viejo = enDirectorio(rol, k), destino = enDirectorio(rol, nk);
+  const lista = directorio().filter(p => !(p.rol === rol && (norm(p.nombre) === k || norm(p.nombre) === nk)));
+  lista.push({nombre: nuevo, rol, tel: tel || destino?.tel || viejo?.tel || ''});
+  const cfg = S.recs.get('personas') || {id: 'personas', tipo: 'config'};
+  const xc = {...cfg, del: false, lista, act: ahora, pend: 1}; S.recs.set(xc.id, xc); cambios.push(xc);
+  await DB.putMany(cambios); programarSync();
+  abrirCuenta(cli ? 'cobrar' : 'pagar', nk); render();
+  toast(otro ? `Cuentas juntadas en ${nuevo} ✓` : 'Cambios guardados ✓');
 }
 function guardarPersonaNueva(rol) {
   const cli = rol === 'cliente';
@@ -1678,6 +1724,9 @@ const ACC = {
   },
   'persona-nueva': d => abrirPersonaNueva(d.rol),
   'persona-guardar': d => guardarPersonaNueva(d.rol),
+  'persona-editar': d => { S.editPend = null; abrirEditarPersona(d.rol, d.k); },
+  'persona-editar-guardar': d => guardarEditarPersona(d.rol, d.k, false),
+  'persona-juntar': d => guardarEditarPersona(d.rol, d.k, true),
   'persona-quitar': d => {
     const r = S.recs.get('personas'); if (!r) return;
     saveRec({...r, lista: directorio().filter(p => !(p.rol === d.rol && norm(p.nombre) === d.k))});
