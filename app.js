@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.9.0';
+const VERSION = '1.9.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -60,7 +60,7 @@ const DB = {
 
 /* ================= Estado ================= */
 const S = {
-  cerrados: {}, itemsAbiertos: new Set(),
+  cerrados: {}, itemsAbiertos: new Set(), cuadernoTab: 'dia',
   recs: new Map(),
   cfg: {autor: '', syncUrl: '', syncKey: '', lastSts: 0, lastSyncAt: 0},
   view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null,
@@ -199,6 +199,28 @@ function htmlSemana(d) {
     <div class="fila-btns"><button class="btn pri" data-act="semana-cerrar" data-d="${w.fin}">🧮 ${w.contado === null ? 'Cerrar la semana' : 'Corregir conteo'}</button>
       <button class="btn wa" data-act="semana-whatsapp" data-d="${w.fin}">Compartir</button></div>
   </div>`;
+}
+/* Pestaña «Cierre de semana» de Cuaderno: navegar por semanas, la tarjeta de cierre y el detalle día por día. */
+function vSemana(tabs) {
+  const w = cajaSemana(S.dia), h = hoyISO();
+  let filas = '';
+  for (let x = w.lun; x <= w.dom; x = addDays(x, 1)) {
+    const fut = x > h, c = fut ? null : cajaDelDia(x), n = parseISO(x);
+    filas += `<tr ${fut ? 'class="futuro"' : `data-act="ir-dia" data-d="${x}"`}><td><b>${DIAS[n.getDay()][0].toUpperCase() + DIAS[n.getDay()].slice(1, 3)} ${n.getDate()}</b>${x === h ? '<small>hoy</small>' : ''}</td>
+      <td style="color:var(--pos)">${c && c.entra ? soles(c.entra) : '—'}</td><td>${c && c.sale ? '− ' + soles(c.sale) : '—'}</td>
+      <td>${c && c.contado !== null ? `<b>${soles(c.contado)}</b><small>contado</small>` : '—'}</td></tr>`;
+  }
+  const t = r => `${fechaCorta(r.lun)} al ${fechaCorta(r.dom)}`;
+  return `${cabecera('Cuaderno', w.terminada ? 'Semana del ' + t(w) : 'Esta semana')}
+  ${tabs}
+  <div class="dia-nav">
+    <button class="btn-ic" data-act="semana-nav" data-n="-1" aria-label="Semana anterior">‹</button>
+    <div class="semana-rango">${t(w)}${w.terminada ? '' : '<small>en curso</small>'}</div>
+    <button class="btn-ic" data-act="semana-nav" data-n="1" aria-label="Semana siguiente" ${w.dom >= h ? 'disabled' : ''}>›</button>
+  </div>
+  ${htmlSemana(S.dia)}
+  <div class="card"><h3>Día por día</h3><p class="ayuda" style="margin-top:0">Toca un día para ver sus movimientos.</p>
+    <table class="t semana-t"><tr><th>Día</th><th>Entró</th><th>Salió</th><th>Caja</th></tr>${filas}</table></div>`;
 }
 function abrirCierreSemana(d) {
   const w = cajaSemana(d);
@@ -435,15 +457,19 @@ function htmlMovsDia(recs) {
 
 function vMovs() {
   const d = S.dia, h = hoyISO();
+  const tabs = `<div class="seg" style="margin-bottom:10px">
+    <button class="${S.cuadernoTab !== 'semana' ? 'on' : ''}" data-act="cuaderno-tab" data-v="dia">📒 Día</button>
+    <button class="${S.cuadernoTab === 'semana' ? 'on' : ''}" data-act="cuaderno-tab" data-v="semana">📅 Cierre de semana</button></div>`;
+  if (S.cuadernoTab === 'semana') return vSemana(tabs);
   const recs = activos().filter(r => r.fecha === d).sort(ordenDesc);
   return `${cabecera('Cuaderno', d === h ? 'Hoy' : d === addDays(h, -1) ? 'Ayer' : fechaLarga(d))}
+  ${tabs}
   <div class="dia-nav">
     <button class="btn-ic" data-act="dia" data-n="-1" aria-label="Día anterior">‹</button>
     <input type="date" id="dia-input" value="${d}" max="${h}">
     <button class="btn-ic" data-act="dia" data-n="1" aria-label="Día siguiente" ${d >= h ? 'disabled' : ''}>›</button>
   </div>
   ${htmlCaja(cajaDelDia(d), true)}
-  ${htmlSemana(d)}
   ${htmlMovsDia(recs)}
   <h2 class="sec">Agregar en este día</h2>
   <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}</div>`;
@@ -458,7 +484,7 @@ function htmlDifCaja(c) {
   return `<div class="caja-fila"><span>🧮 Contado al cerrar</span><b>${soles(c.contado)}</b></div>
     <div class="caja-dif ${Math.abs(d) < 0.005 ? 'ok' : d > 0 ? 'sobra' : 'falta'}">${txt}</div>
     ${d > 0.004 && !esDomingo(c.dia) ? `<button class="btn agregar" style="margin-top:8px" data-act="caja-ventas" data-d="${c.dia}">🍗 Anotar ${soles(d)} como ventas del día</button>` : ''}
-    ${d > 0.004 && esDomingo(c.dia) ? `<p class="ayuda">Es domingo: anota las ventas en el <b>Cierre de la semana</b> de abajo.</p>` : ''}
+    ${d > 0.004 && esDomingo(c.dia) ? `<p class="ayuda">Es domingo: anota las ventas en la pestaña <b>📅 Cierre de semana</b> (arriba).</p>` : ''}
     ${v ? `<p class="ayuda">Incluye ${soles(totalRec(v))} de ${v.items?.[0]?.pid === 'ventas-semana' ? 'ventas de la semana' : 'ventas del día'} calculadas al contar la caja.</p>` : ''}`;
 }
 function notaInicio(c) {
@@ -1409,6 +1435,13 @@ const ACC = {
     cerrarHoja(); toast('Registro eliminado');
   },
   dia: d => { const n = addDays(S.dia, +d.n); if (n <= hoyISO()) { S.dia = n; render(); } },
+  'cuaderno-tab': d => { S.cuadernoTab = d.v; render(); },
+  'semana-nav': d => {
+    const h = hoyISO(), lun = addDays(lunesDe(S.dia), 7 * +d.n);
+    if (lun > h) return;
+    S.dia = addDays(lun, 6) <= h ? addDays(lun, 6) : h; render();
+  },
+  'ir-dia': d => { S.dia = d.d; S.cuadernoTab = 'dia'; render(); scrollTo(0, 0); },
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
   whatsapp: d => { const c = cuentas('cobrar').find(x => x.k === d.k); if (c) open(urlWhatsApp(enDirectorio('cliente', d.k)?.tel, mensajeDeuda(c)), '_blank'); },
