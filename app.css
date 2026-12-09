@@ -287,3 +287,15 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .ahorro-card small{display:block;font-weight:400;font-size:12px;color:var(--sub,#777)}
 .ahorro-card b{font-size:18px;color:#b0396b}
 .ahorro-card i{font-style:normal;font-size:20px;color:#b0396b}
+
+/* Tabla del detalle para proveedores (cabe en el ancho del celular) */
+.wa-tabla{background:#fff;border-radius:10px;overflow-x:auto;margin-bottom:10px;-webkit-overflow-scrolling:touch}
+.wa-tabla table{border-collapse:collapse;width:100%;font-size:11px;font-variant-numeric:tabular-nums;table-layout:auto}
+.wa-tabla th{background:#1f8f4e;color:#fff;font-weight:700;padding:5px 3px;text-align:right;font-size:10px;line-height:1.2;vertical-align:bottom}
+.wa-tabla td{padding:5px 3px;border-bottom:1px solid #eee;text-align:right;white-space:nowrap}
+.wa-tabla th:nth-child(-n+2),.wa-tabla td:nth-child(-n+2){text-align:left}
+.wa-tabla td:nth-child(2){white-space:normal}
+.wa-tabla tr.ini td{background:#f3f3f3;font-weight:700}
+.wa-tabla tr.pago td{background:#fff6e0}
+.wa-tabla tr.fin td{background:#e7f6ec;font-weight:700}
+.wa-tabla tr.ini td:first-child,.wa-tabla tr.fin td:first-child{text-align:left;white-space:normal}
