@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.15.0';
+const VERSION = '1.15.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1080,9 +1080,6 @@ function abrirCuenta(clase, k) {
       ${!cobrar && c.cargos ? (() => { const cp = compradoPagado(c); return `<span style="display:block;margin-top:4px">Compré ${soles(cp.comprado)} − Pagué ${soles(cp.pagado)}</span>`; })() : ''}
       ${!cobrar ? `<span style="display:block;margin-top:4px">Compras este mes: <b style="display:inline;font-size:15px">${soles(comprasMes)}</b></span>` : ''}</div>
     <button class="voz-btn" style="margin:0 0 2px" data-act="voz" data-persona="${esc(c.nombre)}" data-rol="${cobrar ? 'cliente' : 'proveedor'}"><span>🎤</span> Registrar</button>
-    ${cobrar ? '' : `<div class="fila-btns">
-      <button class="btn" data-act="nuevo" data-t="compra" data-persona="${esc(c.nombre)}">🚚 Nueva compra</button>
-      <button class="btn pri" data-act="nuevo" data-t="pago" data-persona="${esc(c.nombre)}">🤝 Pagar</button></div>`}
     ${c.saldo > 0 && c.pendientes ? `<div class="wa-previa"><div class="wa-tit">💬 Detalle a enviar por WhatsApp</div>
       <div id="wa-caja">${htmlTablaProveedor(c)}</div>
       <button class="btn wa" data-act="whatsapp" data-clase="${clase}" data-k="${esc(c.k)}">Enviar por WhatsApp</button></div>` : ''}
