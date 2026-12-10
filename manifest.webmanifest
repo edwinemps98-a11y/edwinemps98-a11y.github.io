@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Avícola MARIABI",
   "short_name": "Avícola MARIABI",
-  "description": "Ventas, fiados, compras y gastos del puesto de pollo y res.",
+  "description": "Cuentas de clientes y proveedores: fiados, cobros, compras y pagos.",
   "lang": "es-PE",
   "start_url": "./index.html",
   "scope": "./",
