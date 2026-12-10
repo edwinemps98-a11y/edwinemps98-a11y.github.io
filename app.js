@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.15.1';
+const VERSION = '1.15.2';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1071,14 +1071,12 @@ function abrirCuenta(clase, k) {
       <span class="rec-main"><b>${tit}</b>${verItems(r)}${det || r.nota ? `<small>${esc(det)}${det && r.nota ? ' · ' : ''}${r.nota ? esc(r.nota) : ''}</small>` : ''}</span>
       <span class="monto ${cargo || cont ? 'sal' : 'ent'}">${cargo || cont ? '' : '− '}${soles(totalRec(r))}</span>${items}</button>`;
   }).join('');
-  const comprasMes = cobrar ? 0 : r2([...c.cargos, ...contado].filter(r => !esDeudaAnt(r) && r.fecha.startsWith(hoyISO().slice(0, 7))).reduce((a, r) => a + totalRec(r), 0));
   const dias = c.desde ? diasEntre(c.desde, hoyISO()) : 0;
   abrirHoja(`${cabHoja(esc(c.nombre))}
     <div class="saldo-grande"><span>${Math.abs(c.saldo) < 0.005 ? 'Al día' : c.saldo < 0 ? 'Saldo a favor' : cobrar ? 'Debe' : 'Le debes'}</span>
       <b style="color:${c.saldo <= 0 ? 'var(--pos)' : cobrar ? 'var(--fiado)' : 'var(--compra)'}">${soles(Math.abs(c.saldo))}</b>
       <span>${c.desde ? `Desde el ${fechaLarga(c.desde)} (${haceDias(dias)})` : 'Está al día'}</span>
-      ${!cobrar && c.cargos ? (() => { const cp = compradoPagado(c); return `<span style="display:block;margin-top:4px">Compré ${soles(cp.comprado)} − Pagué ${soles(cp.pagado)}</span>`; })() : ''}
-      ${!cobrar ? `<span style="display:block;margin-top:4px">Compras este mes: <b style="display:inline;font-size:15px">${soles(comprasMes)}</b></span>` : ''}</div>
+      </div>
     <button class="voz-btn" style="margin:0 0 2px" data-act="voz" data-persona="${esc(c.nombre)}" data-rol="${cobrar ? 'cliente' : 'proveedor'}"><span>🎤</span> Registrar</button>
     ${c.saldo > 0 && c.pendientes ? `<div class="wa-previa"><div class="wa-tit">💬 Detalle a enviar por WhatsApp</div>
       <div id="wa-caja">${htmlTablaProveedor(c)}</div>
