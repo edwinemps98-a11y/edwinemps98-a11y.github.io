@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.15.2';
+const VERSION = '1.16.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -767,8 +767,8 @@ function vAjustes() {
       `<div class="ajuste-fila"><span><b>${esc(x.nombre)}</b><small>por ${x.unidad === 'und' ? 'unidad' : 'kilo'}${x.alias ? ' · también: ' + esc(x.alias) : ''}</small></span><button data-act="prod-editar" data-id="${esc(x.id)}">Editar</button></div>`).join('') : ''; }).join('')}
     <button class="agregar" style="margin-top:10px" data-act="prod-editar" data-id="">+ Agregar producto</button></div>
 
-  <div class="card"><h3>Sincronizar entre dos celulares</h3>
-    <p class="ayuda">Con Google Sheets los registros de los dos celulares se juntan y quedan respaldados. Sigue la guía <b>LEEME</b> para crear la dirección.</p>
+  <div class="card"><h3>Sincronizar entre celulares</h3>
+    <p class="ayuda">Con Google Sheets los registros de los celulares se juntan y quedan respaldados. Sigue la guía <b>LEEME</b> para crear la dirección.</p>
     <label class="campo"><span>Dirección de la hoja (URL del script)</span><input id="cfg-url" value="${esc(S.cfg.syncUrl)}" placeholder="https://script.google.com/macros/s/…/exec" inputmode="url" autocomplete="off"></label>
     <label class="campo"><span>Clave</span><input id="cfg-clave" value="${esc(S.cfg.syncKey)}" placeholder="La misma clave del script" autocomplete="off"></label>
     <p class="ayuda">Última sincronización: ${ult}${p ? ` · <b>${p} registros por subir</b>` : ''}</p>
@@ -781,7 +781,8 @@ function vAjustes() {
     <div class="fila-btns"><button class="btn" data-act="restaurar">📥 Restaurar una copia</button></div>
     <input type="file" id="archivo-restaurar" accept=".json,application/json" hidden>
     ${nDemo() ? `<div class="fila-btns"><button class="btn peligro" data-act="demo-borrar">🧹 Borrar datos de ejemplo (${nDemo()})</button></div>
-      <p class="ayuda">Solo borra los registros inventados para probar la app. Los registros reales no se tocan.</p>` : ''}</div>
+      <p class="ayuda">Solo borra los registros inventados para probar la app. Los registros reales no se tocan.</p>` : ''}
+    ${nRegistros() ? `<div class="fila-btns"><button class="btn peligro" data-act="todo-borrar">🗑️ Borrar todos los registros (${nRegistros()})</button></div>` : ''}</div>
   <p class="ayuda" style="text-align:center">Cuaderno del Puesto · versión ${VERSION} · ${S.recs.size} registros guardados</p>`;
 }
 
@@ -1596,6 +1597,17 @@ function corregirAsistente() {
 /* ================= Exportar y respaldo ================= */
 /* Datos de ejemplo (llevan demo: true): se pueden borrar todos juntos sin tocar los registros reales. */
 const nDemo = () => [...S.recs.values()].filter(r => r.demo && !r.del).length;
+/* Borrar todo para empezar de cero. Los productos se quedan. Con sincronización, el borrado llega a los demás celulares. */
+const nRegistros = () => [...S.recs.values()].filter(r => !r.del && r.tipo !== 'config').length;
+async function borrarTodo(conPersonas) {
+  const now = Date.now(), cambios = [];
+  for (const r of S.recs.values()) {
+    if (r.del || r.id === 'catalogo' || (r.id === 'personas' && !conPersonas)) continue;
+    const x = {...r, del: true, act: now, pend: 1}; S.recs.set(r.id, x); cambios.push(x);
+  }
+  await DB.putMany(cambios); render(); programarSync(300);
+  toast(`Registros borrados: ${cambios.length} ✓`, 3500);
+}
 async function borrarDemo() {
   const now = Date.now(), cambios = [];
   for (const r of S.recs.values()) if (r.demo && !r.del) { const x = {...r, del: true, act: now, pend: 1}; S.recs.set(r.id, x); cambios.push(x); }
@@ -1765,6 +1777,19 @@ const ACC = {
     <button class="btn peligro" data-act="demo-borrar-ok">🧹 Sí, borrar los datos de ejemplo</button>
     <div class="fila-btns"><button class="btn" data-act="cerrar">Cancelar</button></div>`),
   'demo-borrar-ok': () => { cerrarHoja(); borrarDemo(); },
+  'todo-borrar': () => abrirHoja(`${cabHoja('Borrar todos los registros')}
+    <p class="ayuda" style="font-size:15px;margin-top:0">Se borran <b>${nRegistros()} registros</b>: ventas, fiados, cobros, compras, pagos, gastos, cajas y ahorros.</p>
+    ${S.cfg.syncUrl ? '<p class="ayuda" style="font-size:15px">⚠️ También se borran en <b>todos los celulares sincronizados</b> y en la hoja de Google.</p>' : ''}
+    <p class="ayuda">La lista de productos se mantiene.</p>
+    <label class="campo" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="bt-personas" checked style="width:22px;height:22px"><span style="margin:0">También borrar la lista de clientes y proveedores</span></label>
+    <div class="fila-btns"><button class="btn" data-act="respaldo">💾 Guardar una copia antes</button></div>
+    <label class="campo"><span>Para confirmar, escribe BORRAR</span><input id="bt-conf" autocomplete="off" autocapitalize="characters" placeholder="BORRAR"></label>
+    <p class="error" id="form-error"></p>
+    <button class="btn peligro" style="width:100%" data-act="todo-borrar-ok">🗑️ Sí, borrar todo</button>`),
+  'todo-borrar-ok': () => {
+    if (($('#bt-conf')?.value || '').trim().toUpperCase() !== 'BORRAR') return errorForm('Escribe BORRAR para confirmar.');
+    const conPersonas = $('#bt-personas')?.checked; cerrarHoja(); borrarTodo(conPersonas);
+  },
   'guardar-autor': () => { S.cfg.autor = $('#cfg-autor').value.trim(); guardarCfg(); toast('Nombre guardado ✓'); },
   'guardar-sync': () => {
     const url = $('#cfg-url').value.trim(), clave = $('#cfg-clave').value.trim();
@@ -1806,7 +1831,7 @@ const ACC = {
       if (g) saveRec({...g, del: true});
       if (Math.abs(falta) < 0.005) inicial = '';
     }
-    const prev = S.recs.get('caja-' + d.d) || {id: 'caja-' + d.d, tipo: 'caja', fecha: d.d};
+    const prev = cajaRec(d.d) || {id: 'caja-' + d.d, tipo: 'caja', fecha: d.d};
     saveRec({...prev, del: false, inicial, contado: vc === '' ? '' : r2(num(vc))});
     if (gastoId) {
       abrirForm(S.recs.get(gastoId), '', `Al empezar había ${soles(ant - falta)} y el día anterior cerró con ${soles(ant)}. La diferencia de ${soles(falta)} se anotó como gasto. Cámbiale el nombre si sabes en qué se usó.`);
@@ -1826,7 +1851,7 @@ const ACC = {
   'semana-guardar': d => {
     const v = ($('#sem-contado')?.value || '').trim();
     if (v === '') return errorForm('Escribe cuánta plata contaste.');
-    const prev = S.recs.get('caja-' + d.d) || {id: 'caja-' + d.d, tipo: 'caja', fecha: d.d, inicial: ''};
+    const prev = cajaRec(d.d) || {id: 'caja-' + d.d, tipo: 'caja', fecha: d.d, inicial: ''};
     saveRec({...prev, del: false, contado: r2(num(v))});
     const w = cajaSemana(d.d);
     if (w.dif !== null && w.dif > 0.004) preguntarVentasDia(w.fin, w.dif, true);
