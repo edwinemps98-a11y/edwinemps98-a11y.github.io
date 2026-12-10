@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.16.0';
+const VERSION = '1.16.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -783,7 +783,7 @@ function vAjustes() {
     ${nDemo() ? `<div class="fila-btns"><button class="btn peligro" data-act="demo-borrar">🧹 Borrar datos de ejemplo (${nDemo()})</button></div>
       <p class="ayuda">Solo borra los registros inventados para probar la app. Los registros reales no se tocan.</p>` : ''}
     ${nRegistros() ? `<div class="fila-btns"><button class="btn peligro" data-act="todo-borrar">🗑️ Borrar todos los registros (${nRegistros()})</button></div>` : ''}</div>
-  <p class="ayuda" style="text-align:center">Cuaderno del Puesto · versión ${VERSION} · ${S.recs.size} registros guardados</p>`;
+  <p class="ayuda" style="text-align:center">Avícola MARIABI · versión ${VERSION} · ${S.recs.size} registros guardados</p>`;
 }
 
 /* ================= Ventana inferior (hoja) ================= */

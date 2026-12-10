@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Cuaderno del Puesto",
-  "short_name": "Mi Puesto",
+  "name": "Avícola MARIABI",
+  "short_name": "Avícola MARIABI",
   "description": "Ventas, fiados, compras y gastos del puesto de pollo y res.",
   "lang": "es-PE",
   "start_url": "./index.html",
