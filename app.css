@@ -299,3 +299,9 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .wa-tabla tr.pago td{background:#fff6e0}
 .wa-tabla tr.fin td{background:#e7f6ec;font-weight:700}
 .wa-tabla tr.ini td:first-child,.wa-tabla tr.fin td:first-child{text-align:left;white-space:normal}
+
+.wa-sel{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
+.wa-sel>span{font-size:13px;font-weight:700;color:#1f5e35;width:100%}
+.wa-sel .chip{padding:6px 12px;font-size:14px}
+.wa-sel .chip.on{background:#1f8a4c;border-color:#1f8a4c;color:#fff}
+.wa-sel small{width:100%;color:#5b6b60;font-size:11.5px}

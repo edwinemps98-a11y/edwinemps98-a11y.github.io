@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1084,7 +1084,7 @@ function abrirCuenta(clase, k) {
       <button class="btn" data-act="nuevo" data-t="compra" data-persona="${esc(c.nombre)}">🚚 Nueva compra</button>
       <button class="btn pri" data-act="nuevo" data-t="pago" data-persona="${esc(c.nombre)}">🤝 Pagar</button></div>`}
     ${c.saldo > 0 && c.pendientes ? `<div class="wa-previa"><div class="wa-tit">💬 Detalle a enviar por WhatsApp</div>
-      ${htmlTablaProveedor(c)}
+      <div id="wa-caja">${htmlTablaProveedor(c)}</div>
       <button class="btn wa" data-act="whatsapp" data-clase="${clase}" data-k="${esc(c.k)}">Enviar por WhatsApp</button></div>` : ''}
     <p class="ayuda" style="text-align:center">${dir && dir.tel ? `📞 ${esc(dir.tel)} · ` : ''}<button class="link" data-act="persona-editar" data-rol="${rol}" data-k="${esc(k)}">✏️ Editar nombre y celular</button></p>
     ${filas ? desplegable('cuenta-hist', '📜 Historial', movs.length, `<div class="lista">${filas}</div>`, 'principal', false)
@@ -1188,14 +1188,18 @@ const diaMes = d => { const x = parseISO(d); return `${x.getDate()} ${MES3[x.get
 const nro = n => r2(n).toLocaleString('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 /* Sirve para proveedores y clientes. Proveedor: empieza antes del último pago. Cliente: antes del penúltimo pago. */
 const esCuentaCliente = c => [...c.cargos, ...c.abonos].some(r => r.tipo === 'venta' || r.tipo === 'cobro');
-function detalleProveedor(c) {
+/* Cuántos pagos mostrar en la tabla (1 = desde el último pago, 2 = desde el penúltimo…, 0 = todo). Se recuerda por persona. */
+const claveTabla = c => (esCuentaCliente(c) ? 'cli:' : 'prov:') + c.k;
+const pagosTabla = c => { const v = (S.waPagos ||= JSON.parse(localStorage.getItem('waPagos') || '{}'))[claveTabla(c)]; return v == null ? 1 : v; };
+const ORD_PAGO = ['', 'último', 'penúltimo', 'antepenúltimo'];
+function detalleProveedor(c, cuantos = pagosTabla(c)) {
   // Solo compras/fiados a crédito y pagos (lo pagado al contado no sale).
   const cli = esCuentaCliente(c);
   const recs = [...c.cargos, ...c.abonos].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.creado || 0) - (b.creado || 0));
   const pagos = recs.map((r, i) => r.tipo === 'pago' || r.tipo === 'cobro' ? i : -1).filter(i => i >= 0);
-  const cuantos = cli ? 2 : 1;
-  const ult = pagos.length ? pagos[Math.max(0, pagos.length - cuantos)] : -1;
-  const etiqueta = ult < 0 ? '' : cli && pagos.length >= 2 ? ' (antes del penúltimo pago)' : ' (antes del pago)';
+  const n = cuantos === 0 ? 0 : Math.min(cuantos, pagos.length);
+  const ult = n ? pagos[pagos.length - n] : (cuantos === 0 ? 0 : -1);
+  const etiqueta = !n ? '' : ` (antes del ${ORD_PAGO[n] || n + '.º pago desde el final'}${n <= 3 ? ' pago' : ''})`;
   let saldo = 0;
   for (let i = 0; i < Math.max(ult, 0); i++) saldo += recs[i].tipo === 'pago' || recs[i].tipo === 'cobro' ? -totalRec(recs[i]) : totalRec(recs[i]);
   const inicial = r2(saldo), filas = [];
@@ -1206,11 +1210,19 @@ function detalleProveedor(c) {
       filas.push({dia: diaMes(r.fecha), producto: i.p || 'Producto', kg: num(i.cant) ? num(i.cant) : null, precio: num(i.precio) ? num(i.precio) : null, monto: num(i.total), saldo: r2(saldo)});
     }
   }
-  return {inicial, filas, final: r2(saldo), desdePago: ult >= 0 ? recs[ult].fecha : null, etiqueta, cli};
+  return {inicial, filas, final: r2(saldo), desdePago: n ? recs[ult].fecha : null, etiqueta, cli, nPagos: pagos.length, cuantos: cuantos === 0 ? 0 : n};
+}
+function htmlSelPagos(c, t) {
+  if (!t.nPagos) return '';
+  const ops = []; for (let i = 1; i <= Math.min(t.nPagos, 6); i++) ops.push([i, String(i)]);
+  ops.push([0, 'Todo']);
+  return `<div class="wa-sel"><span>Mostrar desde el pago:</span>${ops.map(([v, txt]) =>
+    `<button class="chip ${t.cuantos === v ? 'on' : ''}" data-act="wa-pagos" data-k="${esc(c.k)}" data-cli="${t.cli ? 1 : ''}" data-n="${v}">${txt}</button>`).join('')}
+    <small>1 = último pago, 2 = penúltimo… · Todo = desde el inicio</small></div>`;
 }
 function htmlTablaProveedor(c) {
   const t = detalleProveedor(c), v = x => x == null ? '' : nro(x);
-  return `<div class="wa-tabla"><table>
+  return `${htmlSelPagos(c, t)}<div class="wa-tabla"><table>
     <tr><th>Día</th><th>Producto</th><th>Peso (kg)</th><th>Precio por kg</th><th>Monto</th><th>A cuenta</th><th>Saldo</th></tr>
     <tr class="ini"><td colspan="6">Saldo anterior${t.etiqueta}</td><td>${nro(t.inicial)}</td></tr>
     ${t.filas.map(f => `<tr${f.pago ? ' class="pago"' : ''}><td>${f.dia}</td><td>${esc(f.producto)}</td><td>${f.kg == null ? '' : fmtCant(f.kg)}</td><td>${v(f.precio)}</td>
@@ -1730,6 +1742,11 @@ const ACC = {
   },
   'persona-nueva': d => abrirPersonaNueva(d.rol),
   'persona-guardar': d => guardarPersonaNueva(d.rol),
+  'wa-pagos': d => {
+    const c = cuentas(d.cli ? 'cobrar' : 'pagar').find(x => x.k === d.k); if (!c) return;
+    pagosTabla(c); S.waPagos[claveTabla(c)] = +d.n; localStorage.setItem('waPagos', JSON.stringify(S.waPagos));
+    const box = $('#wa-caja'); if (box) box.innerHTML = htmlTablaProveedor(c);
+  },
   'persona-editar': d => { S.editPend = null; abrirEditarPersona(d.rol, d.k); },
   'persona-editar-guardar': d => guardarEditarPersona(d.rol, d.k, false),
   'persona-juntar': d => guardarEditarPersona(d.rol, d.k, true),
