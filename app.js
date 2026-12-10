@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -310,9 +310,7 @@ function vMovs() {
     ${kpi('Clientes', o.fiado, `Fiado ${soles(o.fiado)}<br>Cobrado ${soles(o.cobros)}`)}
     ${kpi('Proveedores', o.compras, `Compras ${soles(o.compras)}<br>Pagado ${soles(o.pagos)}`)}
   </section>
-  ${htmlMovsDia(recs)}
-  <h2 class="sec">Agregar en este día</h2>
-  <div class="chips">${ACCIONES.map(([t, b, , i]) => `<button class="chip" data-act="nuevo" data-t="${t}">${i} ${b}</button>`).join('')}</div>`;
+  ${htmlMovsDia(recs)}`;
 }
 
 const haceDias = n => n === 0 ? 'hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`;
