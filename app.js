@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '1.13.0';
+const VERSION = '1.14.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1084,7 +1084,7 @@ function abrirCuenta(clase, k) {
       <button class="btn" data-act="nuevo" data-t="compra" data-persona="${esc(c.nombre)}">🚚 Nueva compra</button>
       <button class="btn pri" data-act="nuevo" data-t="pago" data-persona="${esc(c.nombre)}">🤝 Pagar</button></div>`}
     ${c.saldo > 0 && c.pendientes ? `<div class="wa-previa"><div class="wa-tit">💬 Detalle a enviar por WhatsApp</div>
-      ${cobrar ? `<div class="wa-msg">${esc(mensajeDeuda(c)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div>` : htmlTablaProveedor(c)}
+      ${htmlTablaProveedor(c)}
       <button class="btn wa" data-act="whatsapp" data-clase="${clase}" data-k="${esc(c.k)}">Enviar por WhatsApp</button></div>` : ''}
     <p class="ayuda" style="text-align:center">${dir && dir.tel ? `📞 ${esc(dir.tel)} · ` : ''}<button class="link" data-act="persona-editar" data-rol="${rol}" data-k="${esc(k)}">✏️ Editar nombre y celular</button></p>
     ${filas ? desplegable('cuenta-hist', '📜 Historial', movs.length, `<div class="lista">${filas}</div>`, 'principal', false)
@@ -1186,27 +1186,33 @@ function guardarPersonaNueva(rol) {
 const MES3 = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SET', 'OCT', 'NOV', 'DIC'];
 const diaMes = d => { const x = parseISO(d); return `${x.getDate()} ${MES3[x.getMonth()]}`; };
 const nro = n => r2(n).toLocaleString('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+/* Sirve para proveedores y clientes. Proveedor: empieza antes del último pago. Cliente: antes del penúltimo pago. */
+const esCuentaCliente = c => [...c.cargos, ...c.abonos].some(r => r.tipo === 'venta' || r.tipo === 'cobro');
 function detalleProveedor(c) {
-  // Solo compras a crédito y pagos (las compras al contado no salen).
+  // Solo compras/fiados a crédito y pagos (lo pagado al contado no sale).
+  const cli = esCuentaCliente(c);
   const recs = [...c.cargos, ...c.abonos].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.creado || 0) - (b.creado || 0));
-  let ult = -1; recs.forEach((r, i) => { if (r.tipo === 'pago') ult = i; });
+  const pagos = recs.map((r, i) => r.tipo === 'pago' || r.tipo === 'cobro' ? i : -1).filter(i => i >= 0);
+  const cuantos = cli ? 2 : 1;
+  const ult = pagos.length ? pagos[Math.max(0, pagos.length - cuantos)] : -1;
+  const etiqueta = ult < 0 ? '' : cli && pagos.length >= 2 ? ' (antes del penúltimo pago)' : ' (antes del pago)';
   let saldo = 0;
-  for (let i = 0; i < Math.max(ult, 0); i++) if (recs[i].tipo === 'pago' || recs[i].pago === 'credito') saldo += recs[i].tipo === 'pago' ? -totalRec(recs[i]) : totalRec(recs[i]);
+  for (let i = 0; i < Math.max(ult, 0); i++) saldo += recs[i].tipo === 'pago' || recs[i].tipo === 'cobro' ? -totalRec(recs[i]) : totalRec(recs[i]);
   const inicial = r2(saldo), filas = [];
   for (const r of recs.slice(Math.max(ult, 0))) {
-    if (r.tipo === 'pago') { saldo -= totalRec(r); filas.push({dia: diaMes(r.fecha), producto: 'Pago a cuenta' + (r.nota ? ` (${r.nota})` : ''), acuenta: totalRec(r), saldo: r2(saldo), pago: true}); continue; }
+    if (r.tipo === 'pago' || r.tipo === 'cobro') { saldo -= totalRec(r); filas.push({dia: diaMes(r.fecha), producto: 'Pago a cuenta' + (r.nota ? ` (${r.nota})` : ''), acuenta: totalRec(r), saldo: r2(saldo), pago: true}); continue; }
     for (const i of r.items || []) {
       saldo += num(i.total);
       filas.push({dia: diaMes(r.fecha), producto: i.p || 'Producto', kg: num(i.cant) ? num(i.cant) : null, precio: num(i.precio) ? num(i.precio) : null, monto: num(i.total), saldo: r2(saldo)});
     }
   }
-  return {inicial, filas, final: r2(saldo), desdePago: ult >= 0 ? recs[ult].fecha : null};
+  return {inicial, filas, final: r2(saldo), desdePago: ult >= 0 ? recs[ult].fecha : null, etiqueta, cli};
 }
 function htmlTablaProveedor(c) {
   const t = detalleProveedor(c), v = x => x == null ? '' : nro(x);
   return `<div class="wa-tabla"><table>
     <tr><th>Día</th><th>Producto</th><th>Peso (kg)</th><th>Precio por kg</th><th>Monto</th><th>A cuenta</th><th>Saldo</th></tr>
-    <tr class="ini"><td colspan="6">Saldo anterior${t.desdePago ? ' (antes del pago)' : ''}</td><td>${nro(t.inicial)}</td></tr>
+    <tr class="ini"><td colspan="6">Saldo anterior${t.etiqueta}</td><td>${nro(t.inicial)}</td></tr>
     ${t.filas.map(f => `<tr${f.pago ? ' class="pago"' : ''}><td>${f.dia}</td><td>${esc(f.producto)}</td><td>${f.kg == null ? '' : fmtCant(f.kg)}</td><td>${v(f.precio)}</td>
       <td>${v(f.monto)}</td><td>${v(f.acuenta)}</td><td>${nro(f.saldo)}</td></tr>`).join('')}
     <tr class="fin"><td colspan="6">Saldo a la fecha</td><td>${nro(t.final)}</td></tr></table></div>`;
@@ -1234,7 +1240,7 @@ async function imagenTablaProveedor(c) {
   celdas(cols.map(c => c[1]), {negrita: true, fondo: '#1f8f4e', color: '#fff'});
   const v = x => x == null ? '' : nro(x);
   for (const f of filas) {
-    if (f.ini) celdas(['', `Saldo anterior${t.desdePago ? ' (antes del pago)' : ''}`, '', '', '', '', nro(t.inicial)], {negrita: true, fondo: '#f3f3f3'});
+    if (f.ini) celdas(['', `Saldo anterior${t.etiqueta}`, '', '', '', '', nro(t.inicial)], {negrita: true, fondo: '#f3f3f3'});
     else if (f.fin) celdas(['', 'Saldo a la fecha', '', '', '', '', nro(t.final)], {negrita: true, fondo: '#e7f6ec'});
     else celdas([f.dia, f.producto.length > 24 ? f.producto.slice(0, 23) + '…' : f.producto, f.kg == null ? '' : fmtCant(f.kg), v(f.precio), v(f.monto), v(f.acuenta), nro(f.saldo)], f.pago ? {fondo: '#fff6e0'} : {});
   }
@@ -1242,19 +1248,19 @@ async function imagenTablaProveedor(c) {
 }
 /* Texto de respaldo (si el celular no deja compartir la imagen). */
 function textoTablaProveedor(c) {
-  const t = detalleProveedor(c), L = [`Hola ${c.nombre}, le envío el detalle de mi cuenta:`, '', `Saldo anterior${t.desdePago ? ' (antes del pago)' : ''}: ${soles(t.inicial)}`];
+  const t = detalleProveedor(c), L = [`Hola ${c.nombre}, le envío el detalle de ${t.cli ? 'su' : 'mi'} cuenta:`, '', `Saldo anterior${t.etiqueta}: ${soles(t.inicial)}`];
   for (const f of t.filas) L.push(f.pago ? `*${f.dia}* ${f.producto}: A cuenta ${soles(f.acuenta)} → Saldo ${soles(f.saldo)}`
     : `*${f.dia}* ${f.producto}${f.kg != null ? ` ${fmtCant(f.kg)} kg` : ''}${f.precio != null ? ` × ${soles(f.precio)}` : ''} = ${soles(f.monto)}${f.acuenta ? ` (pagado)` : ''} → Saldo ${soles(f.saldo)}`);
   L.push('', `*Saldo a la fecha: ${soles(t.final)}*`, '¡Gracias!');
   return L.join('\n');
 }
 async function enviarTablaProveedor(c) {
-  const tel = enDirectorio('proveedor', c.k)?.tel;
+  const cli = esCuentaCliente(c), tel = enDirectorio(cli ? 'cliente' : 'proveedor', c.k)?.tel;
   try {
     const blob = await imagenTablaProveedor(c);
     const file = new File([blob], `cuenta-${claveNombre(c.nombre).replace(/\s+/g, '-')}.png`, {type: 'image/png'});
     if (navigator.canShare && navigator.canShare({files: [file]})) {
-      await navigator.share({files: [file], text: `Hola ${c.nombre}, le envío el detalle de mi cuenta. Saldo a la fecha: ${soles(detalleProveedor(c).final)}`});
+      await navigator.share({files: [file], text: `Hola ${c.nombre}, le envío el detalle de ${cli ? 'su' : 'mi'} cuenta. Saldo a la fecha: ${soles(detalleProveedor(c).final)}`});
       return;
     }
   } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1716,7 +1722,7 @@ const ACC = {
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
   whatsapp: d => { const prov = d.clase === 'pagar', c = cuentas(prov ? 'pagar' : 'cobrar').find(x => x.k === d.k);
     if (!c) return;
-    if (prov) enviarTablaProveedor(c); else open(urlWhatsApp(enDirectorio('cliente', d.k)?.tel, mensajeDeuda(c)), '_blank'); },
+    enviarTablaProveedor(c); },
   'items-toggle': (d, el) => {
     const abierto = !S.itemsAbiertos.has(d.id);
     if (abierto) S.itemsAbiertos.add(d.id); else S.itemsAbiertos.delete(d.id);
