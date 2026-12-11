@@ -412,3 +412,7 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .cmp-fila.actual .cmp-etq{color:var(--txt);font-weight:800}
 .cmp-v{text-align:right;line-height:1.15}.cmp-v b{display:block;font-size:14px}
 .cmp-d{font-size:11.5px;font-weight:700;color:var(--sub)}
+
+.rank-btn{display:block;width:100%;background:none;border:0;text-align:left;border-bottom:1px solid #f0ebe4}
+.rank-btn:last-child{border-bottom:0}
+.rk-barra.pagar i{background:var(--compra)}
