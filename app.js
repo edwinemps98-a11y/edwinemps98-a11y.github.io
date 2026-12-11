@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -259,24 +259,55 @@ const ACCIONES = [
 
 function vInicio() {
   const h = hoyISO();
-  const deben = cuentas('cobrar').filter(c => c.saldo > 0.004).sort(porNombre), debo = cuentas('pagar').filter(c => c.saldo > 0.004).sort(porNombre);
-  const recs = activos().filter(r => r.fecha === h).sort(ordenDesc);
+  const cc = cuentas('cobrar'), cp = cuentas('pagar');
+  const deben = cc.filter(c => c.saldo > 0.004), debo = cp.filter(c => c.saldo > 0.004);
   const tm = totalMeDeben(), td = totalDebo();
   const tarjeta = (clase, ic, tit, total, n, quien) => `<button class="saldo-card ${clase}" data-act="ir-cuentas" data-v="${clase}">
       <span class="sc-cab"><span class="sc-ic">${ic}</span>${tit}</span><b class="num">${soles(total)}</b>
       <small>${n ? `${n} ${quien}${n === 1 ? '' : (quien.endsWith('r') ? 'es' : 's')}` : 'Nadie'} · <u>Ver</u> ›</small></button>`;
-  const listaCard = (cs, clase) => `<div class="lista lista-card">${cs.map(c => filaCuenta(c, clase)).join('')}</div>`;
+  // Fila de ranking: puesto, nombre, detalle y monto. Al tocarla se abre la cuenta.
+  const fila = (c, clase, i, detalle, monto, color) => `<button class="top-fila" data-act="cuenta" data-clase="${clase}" data-k="${esc(c.k)}">
+      <em class="top-n ${clase}">${i + 1}</em><span class="rf-main"><b>${esc(c.nombre)}</b><small>${detalle}</small></span>
+      <b class="num" style="color:${color}">${monto}</b></button>`;
+  const indicador = (ic, tit, cuerpo, ver) => `<div class="card ind"><div class="ind-cab"><h3>${ic} ${tit}</h3>${ver || ''}</div>${cuerpo}</div>`;
+  const verTodos = clase => `<button class="ind-ver" data-act="ir-cuentas" data-v="${clase}">Ver todos ›</button>`;
+  const desdeTxt = (c, quien) => c.desde ? `${quien} desde ${fechaCorta(c.desde)} · ${haceDias(diasEntre(c.desde, h))}` : '';
+  const vacio = t => `<p class="ind-vacio">${t}</p>`;
+
+  // 1. Hoy
+  const o = resumen(h, h);
+  const mini = (t, v, cls) => `<div class="mini ${cls}"><small>${t}</small><b class="num">${soles(v)}</b></div>`;
+  const hoy = indicador('📅', 'Hoy', `<div class="minis">${mini('Fiado', o.fiado, 'fiado')}${mini('Cobrado', o.cobros, 'cobro')}${mini('Compré', o.compras, 'compra')}${mini('Pagué', r2(o.pagos + o.comprasContado), 'pago')}</div>`);
+  // 2. Clientes que más deben
+  const topCli = [...deben].sort((a, b) => b.saldo - a.saldo).slice(0, 2);
+  const cli = indicador('👥', 'Clientes que más deben', topCli.length
+    ? topCli.map((c, i) => fila(c, 'cobrar', i, desdeTxt(c, 'Debe'), soles(c.saldo), 'var(--fiado)')).join('') : vacio('Nadie te debe. 🎉'), deben.length > 2 ? verTodos('cobrar') : '');
+  // 3. Proveedores a los que más debo
+  const topProv = [...debo].sort((a, b) => b.saldo - a.saldo).slice(0, 2);
+  const prov = indicador('🚚', 'Proveedores que más debo', topProv.length
+    ? topProv.map((c, i) => fila(c, 'pagar', i, desdeTxt(c, 'Le debes'), soles(c.saldo), 'var(--compra)')).join('') : vacio('No le debes a ningún proveedor.'), debo.length > 2 ? verTodos('pagar') : '');
+  // 4. Deudas más antiguas de clientes (los que hace más tiempo no terminan de pagar)
+  const viejos = deben.filter(c => c.desde).sort((a, b) => a.desde.localeCompare(b.desde)).slice(0, 2);
+  const antig = indicador('⏳', 'Deudas más antiguas', viejos.length
+    ? viejos.map((c, i) => { const d = diasEntre(c.desde, h);
+        return fila(c, 'cobrar', i, `Debe ${soles(c.saldo)} desde ${fechaCorta(c.desde)}`, d === 0 ? 'Hoy' : `${d} ${d === 1 ? 'día' : 'días'}`, d > 15 ? 'var(--neg)' : 'var(--txt)'); }).join('')
+    : vacio('Ningún cliente tiene deuda pendiente.'));
+  // 5. Esta semana: lo que se cobró frente a lo que se fió, y cuántos clientes están al día
+  const [ls] = rangoPeriodo('semana'), sem = resumen(ls, h), dif = r2(sem.fiado - sem.cobros);
+  const alDia = cc.filter(c => c.saldo <= 0.004).length, totalCli = cc.length;
+  const pct = sem.fiado > 0.004 ? Math.round(sem.cobros / sem.fiado * 100) : null;
+  const semana = indicador('📈', `Esta semana <small>(desde ${fechaCorta(ls)})</small>`, `<div class="minis">${mini('Fiado', sem.fiado, 'fiado')}${mini('Cobrado', sem.cobros, 'cobro')}</div>
+    ${pct !== null ? `<div class="avance"><span>Cobraste el <b>${pct}%</b> de lo que fiaste</span><span class="comp-barra"><i class="b-cobro" style="width:${Math.min(100, pct)}%"></i></span></div>` : ''}
+    <p class="comp-res ${dif > 0.004 ? 'sube' : dif < -0.004 ? 'baja' : ''}">Lo que te deben ${Math.abs(dif) < 0.005 ? '<b>no cambió</b>' : `<b>${dif > 0 ? 'aumentó' : 'bajó'} ${soles(Math.abs(dif))}</b>`}</p>
+    ${totalCli ? `<p class="ind-pie">✅ <b>${alDia} de ${totalCli}</b> clientes están al día</p>` : ''}`);
+
   return `${cabecera('Hoy', fechaLarga(h))}
   ${S.instalable ? '<button class="banner" data-act="instalar">📲 Instalar la app en este celular</button>' : ''}
   <section class="saldos">
     ${tarjeta('cobrar', '👥', 'Me deben', tm, deben.length, 'cliente')}
     ${tarjeta('pagar', '🚚', 'Debo', td, debo.length, 'proveedor')}
   </section>
-  <h2 class="sec">Anotar</h2>
-  <div class="acciones">${ACCIONES.map(([t, b, sub, i]) => `<button class="accion t-${t}" data-act="nuevo" data-t="${t}"><span class="ac-ic">${i}</span><span class="ac-tx"><b>${b}</b><small>${sub}</small></span></button>`).join('')}</div>
-  ${desplegable('ini-deben', '👥 Clientes que me deben', deben.length, deben.length ? listaCard(deben, 'cobrar') : '<div class="vacio">Nadie te debe.</div>', 'principal', true, `<b class="desp-tot fiado">${soles(tm)}</b>`)}
-  ${desplegable('ini-debo', '🚚 Proveedores a los que debo', debo.length, debo.length ? listaCard(debo, 'pagar') : '<div class="vacio">No le debes a ningún proveedor.</div>', 'principal', true, `<b class="desp-tot debo">${soles(td)}</b>`)}
-  ${htmlMovsDia(recs)}`;
+  ${hoy}${cli}${prov}${antig}${semana}`;
 }
 
 /* Orden de los movimientos del día: primero proveedores, luego clientes y al final los gastos (igual en Inicio y Cuaderno). */
