@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.6.1';
+const VERSION = '2.7.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -63,7 +63,7 @@ const S = {
   cerrados: {}, itemsAbiertos: new Set(),
   recs: new Map(),
   cfg: {autor: '', syncUrl: '', syncKey: '', lastSts: 0, lastSyncAt: 0},
-  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null, avance: 'semana',
+  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null, avance: 'semana', topMeses: 1,
   syncEstado: 'idle', syncError: '', instalable: null,
 };
 const guardarCfg = () => DB.set('cfg', S.cfg);
@@ -469,9 +469,9 @@ function htmlAvance() {
   <div class="chips">${chip('hoy', 'Hoy')}${chip('semana', `Esta semana (desde ${fechaCorta(ls)})`)}${chip('todo', 'Todo')}</div>
   ${tarjeta('cobrar')}${tarjeta('pagar')}`;
 }
-/* Top 3: clientes que más compran (se llevan fiado) y proveedores a los que más se compró a crédito (mismo filtro que el avance). */
+/* Top 3: clientes que más compran (se llevan fiado) y proveedores a los que más se compró a crédito. Filtro propio: 1, 3, 6 o 12 meses. */
 function htmlTop3() {
-  const h = hoyISO(), a = S.avance === 'hoy' ? h : S.avance === 'semana' ? rangoPeriodo('semana')[0] : '0000-00-00';
+  const h = hoyISO(), x = parseISO(h), n = S.topMeses, a = isoDate(new Date(x.getFullYear(), x.getMonth() - n, x.getDate() + 1));
   const top = (tipo, clase) => { const m = new Map();
     for (const r of activos()) {
       if (r.tipo !== tipo || r.pago !== 'credito' || esDeudaAnt(r) || r.fecha < a || r.fecha > h || !r.persona) continue;
@@ -483,8 +483,12 @@ function htmlTop3() {
         <div class="rk-top"><span><em>${i + 1}</em>${esc(e.nombre)} <small>${e.veces} ${e.veces === 1 ? 'vez' : 'veces'}</small></span><b class="num">${soles(r2(e.total))}</b></div>
         <div class="rk-barra ${clase}"><i style="width:${e.total / max * 100}%"></i></div></button>`).join('')
       : '<p class="ind-vacio">No hay registros en estas fechas.</p>'; };
-  return `<div class="card ind"><div class="ind-cab"><h3>🏆 Top 3 clientes que más compran</h3></div>${top('venta', 'cobrar')}</div>
-  <div class="card ind"><div class="ind-cab"><h3>🏆 Top 3 proveedores (a crédito)</h3></div>${top('compra', 'pagar')}</div>`;
+  const chip = (v, t) => `<button class="chip ${n === v ? 'on' : ''}" data-act="top-meses" data-v="${v}">${t}</button>`;
+  return `<h2 class="sec">🏆 Los que más compran</h2>
+  <div class="chips">${chip(1, '1 mes')}${chip(3, '3 meses')}${chip(6, '6 meses')}${chip(12, '1 año')}</div>
+  <p class="ind-pie" style="margin:0 2px 2px">Del ${fechaCorta(a)}${a.slice(0, 4) !== h.slice(0, 4) ? ' ' + a.slice(0, 4) : ''} al ${fechaCorta(h)}</p>
+  <div class="card ind"><div class="ind-cab"><h3>Top 3 clientes que más compran</h3></div>${top('venta', 'cobrar')}</div>
+  <div class="card ind"><div class="ind-cab"><h3>Top 3 proveedores (a crédito)</h3></div>${top('compra', 'pagar')}</div>`;
 }
 function vReportes() {
   const h = hoyISO(), ls = rangoPeriodo('semana')[0];
@@ -1418,6 +1422,7 @@ const ACC = {
   dia: d => { const n = addDays(S.dia, +d.n); if (n <= hoyISO()) { S.dia = n; render(); } },
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
   'avance-p': d => { S.avance = d.v; render(); },
+  'top-meses': d => { S.topMeses = +d.v; render(); },
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
   whatsapp: d => { const prov = d.clase === 'pagar', c = cuentas(prov ? 'pagar' : 'cobrar').find(x => x.k === d.k);
     if (!c) return;
