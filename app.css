@@ -320,3 +320,60 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 
 .kpi small.frase{font-weight:700;color:var(--txt);margin-bottom:3px}
 .kpi.baja b{color:var(--pos)}
+
+/* ===== v2.1: Inicio y Reportes ===== */
+.saldos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.saldo-card{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border-radius:18px;padding:14px;border:1px solid;width:100%}
+.saldo-card.cobrar{background:#fdf2e6;border-color:#f1dcc1}
+.saldo-card.pagar{background:#eaf1fa;border-color:#cfdef0}
+.sc-cab{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:var(--txt)}
+.sc-ic{width:28px;height:28px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:15px}
+.saldo-card b{font-size:24px;letter-spacing:-.02em;margin-top:6px;font-variant-numeric:tabular-nums}
+.saldo-card.cobrar b{color:var(--fiado)}.saldo-card.pagar b{color:var(--compra)}
+.saldo-card small{font-size:12.5px;color:var(--sub)}
+.saldo-card u{text-decoration:none;font-weight:700;color:var(--txt)}
+.acciones{grid-template-columns:1fr 1fr;gap:8px;margin:0 0 4px}
+.accion{flex-direction:row;justify-content:flex-start;gap:10px;padding:12px;text-align:left;border-radius:14px}
+.ac-ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:22px;flex-shrink:0;background:#fff}
+.ac-tx{display:flex;flex-direction:column;min-width:0}
+.accion .ac-tx b{font-size:15.5px}.accion .ac-tx small{font-size:12px}
+.accion.t-fiado{background:#fdf2e6;border-color:#f1dcc1}.accion.t-fiado b{color:var(--fiado)}
+.accion.t-cobro{background:#e6f4f3;border-color:#c6e3e0}.accion.t-cobro b{color:var(--cobro)}
+.accion.t-compra{background:#eaf1fa;border-color:#cfdef0}.accion.t-compra b{color:var(--compra)}
+.accion.t-pago{background:#eef0f3;border-color:#d8dde3}.accion.t-pago b{color:var(--pago)}
+.lista-card{gap:0;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.lista-card .persona{border:0;border-radius:0;border-bottom:1px solid #f0ebe4;padding:11px 12px}
+.lista-card .persona:last-child{border-bottom:0}
+.lista-card .avatar{width:36px;height:36px;font-size:14px}
+/* Reportes */
+.card.rep h3{margin-bottom:10px}
+.comp{display:flex;flex-direction:column;gap:10px}
+.comp-fila{display:grid;grid-template-columns:64px 1fr auto;align-items:center;gap:8px}
+.comp-etq{font-size:13.5px;font-weight:600;color:var(--sub)}
+.comp-barra{height:14px;background:#f3eee7;border-radius:99px;overflow:hidden}
+.comp-barra i{display:block;height:100%;border-radius:99px}
+.b-fiado{background:var(--fiado)}.b-cobro{background:var(--cobro)}.b-compra{background:var(--compra)}.b-pago{background:var(--pago)}
+.comp-fila b{font-size:15px;min-width:92px;text-align:right}
+.comp-fila small{grid-column:2/-1;font-size:11.5px;color:var(--sub);margin-top:-6px}
+.comp-res{margin:12px 0 0;padding:9px 11px;border-radius:10px;background:#f7f3ed;font-size:14px}
+.comp-res.sube b{color:var(--neg)}.comp-res.baja b{color:var(--pos)}
+.saldo-hoy{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.saldo-hoy>span{grid-column:1/-1;font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--sub)}
+.saldo-hoy button{text-align:left;background:#f7f3ed;border-radius:12px;padding:10px;border:0}
+.saldo-hoy small{display:block;font-size:12.5px;color:var(--sub);font-weight:600}
+.saldo-hoy b{font-size:19px}
+.ley-top{display:flex;gap:14px;font-size:12px;color:var(--sub);margin:-2px 0 4px}
+.ley-top span{display:flex;align-items:center;gap:5px}
+.rep-lista{display:flex;flex-direction:column}
+.rep-fila{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #f0ebe4;text-align:left;width:100%;background:none}
+.rep-fila:last-child{border-bottom:0}
+.rep-fila .avatar{width:34px;height:34px;font-size:13px}
+.rf-main{flex:1;min-width:0}.rf-main b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rf-main small{font-size:12px;color:var(--sub)}
+.rf-saldo{text-align:right;flex-shrink:0}.rf-saldo b{display:block;font-size:15px}.rf-saldo small{font-size:11px;color:var(--sub)}
+.rank{padding:7px 0}
+.rk-top{display:flex;justify-content:space-between;gap:8px;font-size:14.5px}
+.rk-top em{font-style:normal;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#f3eee7;font-size:11.5px;font-weight:700;color:var(--sub);margin-right:7px}
+.rk-top small{color:var(--sub);font-size:12px}
+.rk-barra{height:6px;background:#f3eee7;border-radius:99px;margin:5px 0 0 27px;overflow:hidden}
+.rk-barra i{display:block;height:100%;background:var(--fiado);border-radius:99px}

@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.0.3';
+const VERSION = '2.1.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -261,15 +261,21 @@ function vInicio() {
   const h = hoyISO();
   const deben = cuentas('cobrar').filter(c => c.saldo > 0.004).sort(porNombre), debo = cuentas('pagar').filter(c => c.saldo > 0.004).sort(porNombre);
   const recs = activos().filter(r => r.fecha === h).sort(ordenDesc);
+  const tm = totalMeDeben(), td = totalDebo();
+  const tarjeta = (clase, ic, tit, total, n, quien) => `<button class="saldo-card ${clase}" data-act="ir-cuentas" data-v="${clase}">
+      <span class="sc-cab"><span class="sc-ic">${ic}</span>${tit}</span><b class="num">${soles(total)}</b>
+      <small>${n ? `${n} ${quien}${n === 1 ? '' : (quien.endsWith('r') ? 'es' : 's')}` : 'Nadie'} · <u>Ver</u> ›</small></button>`;
+  const listaCard = (cs, clase) => `<div class="lista lista-card">${cs.map(c => filaCuenta(c, clase)).join('')}</div>`;
   return `${cabecera('Hoy', fechaLarga(h))}
   ${S.instalable ? '<button class="banner" data-act="instalar">📲 Instalar la app en este celular</button>' : ''}
-  <section class="kpis">
-    ${kpi('Me deben', totalMeDeben(), `${deben.length} ${deben.length === 1 ? 'cliente' : 'clientes'} · ver`, 'fiado', 'cuentas-cobrar')}
-    ${kpi('Debo', totalDebo(), `${debo.length} ${debo.length === 1 ? 'proveedor' : 'proveedores'} · ver`, 'debo', 'cuentas-pagar')}
+  <section class="saldos">
+    ${tarjeta('cobrar', '👥', 'Me deben', tm, deben.length, 'cliente')}
+    ${tarjeta('pagar', '🚚', 'Debo', td, debo.length, 'proveedor')}
   </section>
-  <div class="acciones">${ACCIONES.map(([t, b, sub, i]) => `<button class="accion" data-act="nuevo" data-t="${t}"><span>${i}</span><b>${b}</b><small>${sub}</small></button>`).join('')}</div>
-  ${desplegable('ini-deben', '👥 Clientes que me deben', deben.length, deben.length ? `<div class="lista">${deben.map(c => filaCuenta(c, 'cobrar')).join('')}</div>` : '<div class="vacio">Nadie te debe.</div>', 'principal', true, `<b class="desp-tot fiado">${soles(totalMeDeben())}</b>`)}
-  ${desplegable('ini-debo', '🚚 Proveedores a los que debo', debo.length, debo.length ? `<div class="lista">${debo.map(c => filaCuenta(c, 'pagar')).join('')}</div>` : '<div class="vacio">No le debes a ningún proveedor.</div>', 'principal', true, `<b class="desp-tot debo">${soles(totalDebo())}</b>`)}
+  <h2 class="sec">Anotar</h2>
+  <div class="acciones">${ACCIONES.map(([t, b, sub, i]) => `<button class="accion t-${t}" data-act="nuevo" data-t="${t}"><span class="ac-ic">${i}</span><span class="ac-tx"><b>${b}</b><small>${sub}</small></span></button>`).join('')}</div>
+  ${desplegable('ini-deben', '👥 Clientes que me deben', deben.length, deben.length ? listaCard(deben, 'cobrar') : '<div class="vacio">Nadie te debe.</div>', 'principal', true, `<b class="desp-tot fiado">${soles(tm)}</b>`)}
+  ${desplegable('ini-debo', '🚚 Proveedores a los que debo', debo.length, debo.length ? listaCard(debo, 'pagar') : '<div class="vacio">No le debes a ningún proveedor.</div>', 'principal', true, `<b class="desp-tot debo">${soles(td)}</b>`)}
   ${htmlMovsDia(recs)}`;
 }
 
@@ -423,48 +429,61 @@ function vReportes() {
   const o = resumen(a, b);
   const chip = (p, t) => `<button class="chip ${S.periodo === p ? 'on' : ''}" data-act="periodo" data-p="${p}">${t}</button>`;
   const recs = activos().filter(r => r.fecha >= a && r.fecha <= b && !esDeudaAnt(r));
+  // Dos barras horizontales para comparar lo que entra a la cuenta con lo que sale.
+  const barraPar = filas => { const max = Math.max(1, ...filas.map(f => f[1]));
+    return `<div class="comp">${filas.map(([etq, v, cls, nota]) => `<div class="comp-fila"><span class="comp-etq">${etq}</span>
+      <span class="comp-barra"><i class="${cls}" style="width:${Math.max(v > 0.004 ? 2 : 0, v / max * 100)}%"></i></span><b class="num">${soles(v)}</b>${nota ? `<small>${nota}</small>` : ''}</div>`).join('')}</div>`; };
+  const frase = (v, quien) => Math.abs(v) < 0.005 ? `<p class="comp-res">${quien} <b>no cambió</b>.</p>`
+    : `<p class="comp-res ${v > 0 ? 'sube' : 'baja'}">${quien} <b>${v > 0 ? 'aumentó' : 'bajó'} ${soles(Math.abs(v))}</b></p>`;
+  const pagado = r2(o.pagos + o.comprasContado);
+  const cardCli = `<div class="card rep"><h3>👥 Clientes</h3>
+    ${barraPar([['Fiado', o.fiado, 'b-fiado', ''], ['Cobrado', o.cobros, 'b-cobro', '']])}
+    ${frase(r2(o.fiado - o.cobros), 'Lo que te deben')}</div>`;
+  const cardProv = `<div class="card rep"><h3>🚚 Proveedores</h3>
+    ${barraPar([['Compré', o.compras, 'b-compra', o.comprasContado > 0.004 ? `${soles(o.comprasCredito)} a crédito · ${soles(o.comprasContado)} al contado` : ''],
+      ['Pagué', pagado, 'b-pago', o.comprasContado > 0.004 ? `incluye ${soles(o.comprasContado)} al contado` : '']])}
+    ${frase(r2(o.compras - pagado), 'Lo que debes')}</div>`;
+  const hoy = `<div class="saldo-hoy"><span>Al día de hoy</span>
+    <button data-act="ir-cuentas" data-v="cobrar"><small>Me deben</small><b class="num" style="color:var(--fiado)">${soles(totalMeDeben())}</b></button>
+    <button data-act="ir-cuentas" data-v="pagar"><small>Debo</small><b class="num" style="color:var(--compra)">${soles(totalDebo())}</b></button></div>`;
   // fiado y cobrado por día
   const n = diasEntre(a, b) + 1; let barras = '';
   if (n > 1 && n <= 62) {
     const vals = []; for (let i = 0; i < n; i++) { const d = addDays(a, i), x = resumen(d, d); vals.push([d, x.fiado, x.cobros]); }
     const max = Math.max(1, ...vals.map(v => Math.max(v[1], v[2])));
-    barras = `<div class="card"><h3>Fiado y cobrado por día</h3><div class="barras doble">${vals.map(([d, f, c]) =>
+    barras = `<div class="card"><h3>Fiado y cobrado por día</h3><div class="ley-top"><span><i class="ley f"></i>Fiado</span><span><i class="ley c"></i>Cobrado</span></div>
+      <div class="barras doble">${vals.map(([d, f, c]) =>
       `<div class="par${d === hoyISO() ? ' hoy' : ''}" title="${fechaCorta(d)}: fiado ${soles(f)} · cobrado ${soles(c)}"><i style="height:${Math.max(1.5, f / max * 100)}%"></i><i class="c" style="height:${Math.max(1.5, c / max * 100)}%"></i></div>`).join('')}</div>
-      <div class="barras-eje"><span>${fechaCorta(a)}</span><span><i class="ley f"></i>Fiado <i class="ley c"></i>Cobrado</span><span>${fechaCorta(b)}</span></div></div>`;
+      <div class="barras-eje"><span>${fechaCorta(a)}</span><span>${fechaCorta(b)}</span></div></div>`;
   }
-  // por persona
+  // por persona: una fila por persona con lo del periodo y cuánto debe hoy
   const porP = (tipos) => { const m = new Map(); recs.filter(r => tipos.includes(r.tipo)).forEach(r => {
-      const k = norm(r.persona); if (!m.has(k)) m.set(k, {nombre: r.persona, cargo: 0, abono: 0});
+      const k = norm(r.persona); if (!m.has(k)) m.set(k, {k, nombre: r.persona, cargo: 0, abono: 0});
       const e = m.get(k); if (r.tipo === 'cobro' || r.tipo === 'pago') e.abono += totalRec(r); else e.cargo += totalRec(r); });
     return [...m.values()].sort(porNombre); };
   const cli = porP(['venta', 'cobro']), prov = porP(['compra', 'pago']);
   const saldoCli = new Map(cuentas('cobrar').map(c => [c.k, c.saldo])), saldoProv = new Map(cuentas('pagar').map(c => [c.k, c.saldo]));
-  const tabla = (lista, t1, t2, saldos, t3) => `<table class="t"><tr><th>Nombre</th><th>${t1}</th><th>${t2}</th><th>${t3}</th></tr>
-    ${lista.map(e => `<tr><td>${esc(e.nombre)}</td><td>${e.cargo ? soles(e.cargo) : '—'}</td><td>${e.abono ? soles(e.abono) : '—'}</td><td><b>${soles(Math.max(0, saldos.get(norm(e.nombre)) || 0))}</b></td></tr>`).join('')}</table>`;
-  const tablaCli = cli.length ? `<div class="card"><h3>👥 Clientes</h3>${tabla(cli, 'Fiado', 'Cobrado', saldoCli, 'Debe hoy')}</div>` : '';
-  const tablaProv = prov.length ? `<div class="card"><h3>🚚 Proveedores</h3>${tabla(prov, 'Compré', 'Pagué', saldoProv, 'Debo hoy')}</div>` : '';
-  // productos más fiados
+  const filas = (lista, t1, t2, saldos, clase) => `<div class="rep-lista">${lista.map(e => { const sd = Math.max(0, saldos.get(e.k) || 0);
+    return `<button class="rep-fila" data-act="cuenta" data-clase="${clase}" data-k="${esc(e.k)}"><span class="avatar${clase === 'pagar' ? ' prov' : ''}">${esc(inicial(e.nombre))}</span>
+      <span class="rf-main"><b>${esc(e.nombre)}</b><small>${t1} ${soles(e.cargo)} · ${t2} ${soles(e.abono)}</small></span>
+      <span class="rf-saldo">${sd > 0.004 ? `<b class="num" style="color:${clase === 'cobrar' ? 'var(--fiado)' : 'var(--compra)'}">${soles(sd)}</b><small>${clase === 'cobrar' ? 'debe hoy' : 'le debes'}</small>` : '<b style="color:var(--pos)">Al día</b>'}</span></button>`; }).join('')}</div>`;
+  const listaCli = cli.length ? `<div class="card"><h3>👥 Por cliente <span class="pill">${cli.length}</span></h3>${filas(cli, 'Fiado', 'Cobrado', saldoCli, 'cobrar')}</div>` : '';
+  const listaProv = prov.length ? `<div class="card"><h3>🚚 Por proveedor <span class="pill">${prov.length}</span></h3>${filas(prov, 'Compré', 'Pagué', saldoProv, 'pagar')}</div>` : '';
+  // productos más fiados, con barra según el total
   const pm = new Map();
   recs.filter(r => r.tipo === 'venta' && r.items).forEach(r => r.items.forEach(it => {
     const k = it.pid || norm(it.p); if (!pm.has(k)) pm.set(k, {p: it.p || 'Producto', u: it.u || 'kg', cant: 0, total: 0});
     const e = pm.get(k); e.cant += num(it.cant); e.total += num(it.total); }));
-  const prods = [...pm.values()].sort((x, y) => y.total - x.total);
-  const tablaProd = prods.length ? `<div class="card"><h3>Productos más fiados</h3><table class="t"><tr><th>Producto</th><th>Cantidad</th><th>Total</th></tr>
-    ${prods.map(p => `<tr><td>${esc(p.p)}</td><td>${p.cant ? fmtCant(r2(p.cant)) + ' ' + esc(p.u) : '—'}</td><td>${soles(p.total)}</td></tr>`).join('')}</table></div>` : '';
+  const prods = [...pm.values()].sort((x, y) => y.total - x.total), maxP = Math.max(1, ...prods.map(p => p.total));
+  const listaProd = prods.length ? `<div class="card"><h3>Productos más fiados</h3>${prods.map((p, i) => `<div class="rank">
+      <div class="rk-top"><span><em>${i + 1}</em>${esc(p.p)}${p.cant ? ` <small>${fmtCant(r2(p.cant))} ${esc(p.u)}</small>` : ''}</span><b class="num">${soles(p.total)}</b></div>
+      <div class="rk-barra"><i style="width:${p.total / maxP * 100}%"></i></div></div>`).join('')}</div>` : '';
 
   return `${cabecera('Reportes', a === b ? fechaLarga(a) : `${fechaCorta(a)} al ${fechaCorta(b)}`)}
   <div class="chips">${chip('hoy', 'Hoy')}${chip('semana', 'Esta semana')}${chip('mes', 'Este mes')}${chip('mespasado', 'Mes pasado')}${chip('otro', 'Otras fechas')}</div>
   ${S.periodo === 'otro' ? `<div class="rango"><label>Desde<input type="date" id="r-desde" value="${a}"></label><label>Hasta<input type="date" id="r-hasta" value="${b}"></label></div>` : ''}
-  <section class="kpis" style="margin-top:8px">
-    ${kpi('Fiado a clientes', o.fiado, 'Lo que se llevaron sin pagar')}
-    ${kpi('Cobrado a clientes', o.cobros, 'Lo que te pagaron')}
-    ${kpi('Compras a proveedores', o.compras, `Crédito ${soles(o.comprasCredito)}<br>Contado ${soles(o.comprasContado)}`)}
-    ${kpi('Pagado a proveedores', o.pagos, 'Pagos de deudas')}
-    ${kpi('Hoy me deben', totalMeDeben(), 'Todos los clientes', 'fiado')}
-    ${kpi('Hoy debo', totalDebo(), 'Todos los proveedores', 'debo')}
-  </section>
-  ${barras}${tablaCli}${tablaProv}${tablaProd}
-  ${!recs.length ? '<div class="vacio" style="margin-top:12px">No hay registros en estas fechas.</div>' : ''}
+  ${recs.length ? `${cardCli}${cardProv}${barras}${listaCli}${listaProv}${listaProd}` : '<div class="vacio" style="margin-top:12px">No hay registros en estas fechas.</div>'}
+  ${hoy}
   <div class="fila-btns"><button class="btn" data-act="exportar" data-rango="1">📤 Exportar estas fechas a Excel</button></div>`;
 }
 
