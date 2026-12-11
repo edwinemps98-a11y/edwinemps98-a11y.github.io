@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.3.1';
+const VERSION = '2.4.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -63,7 +63,7 @@ const S = {
   cerrados: {}, itemsAbiertos: new Set(),
   recs: new Map(),
   cfg: {autor: '', syncUrl: '', syncKey: '', lastSts: 0, lastSyncAt: 0},
-  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null, compTab: 'semanas', compMet: 'cobros',
+  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null, compTab: 'semanas', compMet: 'cobros', avance: 'semana',
   syncEstado: 'idle', syncError: '', instalable: null,
 };
 const guardarCfg = () => DB.set('cfg', S.cfg);
@@ -274,7 +274,6 @@ function vInicio() {
   const desdeTxt = (c, quien) => c.desde ? `${quien} desde ${fechaCorta(c.desde)} · ${haceDias(diasEntre(c.desde, h))}` : '';
   const vacio = t => `<p class="ind-vacio">${t}</p>`;
 
-  const mini = (t, v, cls) => `<div class="mini ${cls}"><small>${t}</small><b class="num">${soles(v)}</b></div>`;
   // 2. Clientes que más deben
   const topCli = [...deben].sort((a, b) => b.saldo - a.saldo).slice(0, 2);
   const cli = indicador('👥', 'Clientes que más deben', topCli.length
@@ -289,14 +288,6 @@ function vInicio() {
     ? viejos.map((c, i) => { const d = diasEntre(c.desde, h);
         return fila(c, 'cobrar', i, `Debe ${soles(c.saldo)} desde ${fechaCorta(c.desde)}`, d === 0 ? 'Hoy' : `${d} ${d === 1 ? 'día' : 'días'}`, d > 15 ? 'var(--neg)' : 'var(--txt)'); }).join('')
     : vacio('Ningún cliente tiene deuda pendiente.'));
-  // 5. Esta semana: lo que se cobró frente a lo que se fió, y cuántos clientes están al día
-  const [ls] = rangoPeriodo('semana'), sem = resumen(ls, h), dif = r2(sem.fiado - sem.cobros);
-  const alDia = cc.filter(c => c.saldo <= 0.004).length, totalCli = cc.length;
-  const pct = sem.fiado > 0.004 ? Math.round(sem.cobros / sem.fiado * 100) : null;
-  const semana = indicador('📈', `Esta semana <small>(desde ${fechaCorta(ls)})</small>`, `<div class="minis">${mini('Fiado', sem.fiado, 'fiado')}${mini('Cobrado', sem.cobros, 'cobro')}</div>
-    ${pct !== null ? `<div class="avance"><span>Cobraste el <b>${pct}%</b> de lo que fiaste</span><span class="comp-barra"><i class="b-cobro" style="width:${Math.min(100, pct)}%"></i></span></div>` : ''}
-    <p class="comp-res ${dif > 0.004 ? 'sube' : dif < -0.004 ? 'baja' : ''}">Lo que te deben ${Math.abs(dif) < 0.005 ? '<b>no cambió</b>' : `<b>${dif > 0 ? 'aumentó' : 'bajó'} ${soles(Math.abs(dif))}</b>`}</p>
-    ${totalCli ? `<p class="ind-pie">✅ <b>${alDia} de ${totalCli}</b> clientes están al día</p>` : ''}`);
 
   return `${cabecera('Hoy', fechaLarga(h))}
   ${S.instalable ? '<button class="banner" data-act="instalar">📲 Instalar la app en este celular</button>' : ''}
@@ -304,7 +295,7 @@ function vInicio() {
     ${tarjeta('cobrar', '👥', 'Me deben', tm, deben.length, 'cliente')}
     ${tarjeta('pagar', '🚚', 'Debo', td, debo.length, 'proveedor')}
   </section>
-  ${cli}${prov}${antig}${semana}`;
+  ${cli}${prov}${antig}`;
 }
 
 /* Orden de los movimientos del día: primero proveedores, luego clientes y al final los gastos (igual en Inicio y Cuaderno). */
@@ -500,6 +491,32 @@ function htmlComparar() {
       <span class="cmp-v"><b class="num">${soles(p.v[met])}</b>${i < ps.length - 1 ? cambio(p.v[met], i === 0 && ps[1].vParcial ? ps[1].vParcial[met] : ps[i + 1].v[met]) : '<small class="cmp-d">&nbsp;</small>'}</span></div>`).join('')}</div>
     <p class="ind-pie">${comp.length ? `Promedio por ${uno}${ps.some(p => p.curso) ? ' (sin contar ' + elUno + ' en curso)' : ''}: <b>${soles(prom)}</b><br>` : ''}▲▼ = cambio frente a${tab === 'semanas' ? ' la' : 'l'} ${uno} anterior${ps[0].curso ? `; ${elUno} en curso se compara hasta el mismo día` : ''}.</p></div>`;
 }
+/* Avance: lo que se fió frente a lo que se cobró (clientes) y lo comprado a crédito frente a lo pagado (proveedores).
+   Filtros: hoy, esta semana o todo (todo incluye la deuda anterior, así la diferencia es lo que se debe hoy). */
+function htmlAvance() {
+  const p = S.avance, h = hoyISO(), ls = rangoPeriodo('semana')[0];
+  const mini = (t, v, cls) => `<div class="mini ${cls}"><small>${t}</small><b class="num">${soles(v)}</b></div>`;
+  const tarjeta = (clase) => {
+    const cobrar = clase === 'cobrar', cs = cuentas(clase);
+    let cargo, abono;
+    if (p === 'todo') { cargo = r2(cs.reduce((a, c) => a + c.deuda, 0)); abono = r2(cs.reduce((a, c) => a + c.abonado, 0)); }
+    else { const o = resumen(p === 'hoy' ? h : ls, h); cargo = cobrar ? o.fiado : o.comprasCredito; abono = cobrar ? o.cobros : o.pagos; }
+    const dif = r2(cargo - abono), pct = cargo > 0.004 ? Math.round(abono / cargo * 100) : null;
+    const alDia = cs.filter(c => c.saldo <= 0.004).length;
+    const [t1, t2, frase, quien, nom] = cobrar ? ['Fiado', 'Cobrado', ['Cobraste', 'de lo que fiaste'], 'Lo que te deben', 'clientes']
+      : ['Compré a crédito', 'Pagué', ['Pagaste', 'de lo que compraste a crédito'], 'Lo que debes', 'proveedores'];
+    return `<div class="card ind"><div class="ind-cab"><h3>${cobrar ? '👥 Clientes' : '🚚 Proveedores'}</h3></div>
+      <div class="minis">${mini(t1, cargo, cobrar ? 'fiado' : 'compra')}${mini(t2, abono, cobrar ? 'cobro' : 'pago')}</div>
+      ${pct !== null ? `<div class="avance"><span>${frase[0]} el <b>${pct}%</b> ${frase[1]}</span><span class="comp-barra"><i class="${cobrar ? 'b-cobro' : 'b-pago'}" style="width:${Math.min(100, pct)}%"></i></span></div>` : ''}
+      <p class="comp-res ${dif > 0.004 ? 'sube' : dif < -0.004 ? 'baja' : ''}">${p === 'todo' ? (cobrar ? 'Hoy te deben' : 'Hoy debes') + ` <b>${soles(Math.max(0, dif))}</b>`
+        : `${quien} ${Math.abs(dif) < 0.005 ? '<b>no cambió</b>' : `<b>${dif > 0 ? 'aumentó' : 'bajó'} ${soles(Math.abs(dif))}</b>`}`}</p>
+      ${cs.length ? `<p class="ind-pie">✅ <b>${alDia} de ${cs.length}</b> ${nom} están al día</p>` : ''}</div>`;
+  };
+  const chip = (v, t) => `<button class="chip ${p === v ? 'on' : ''}" data-act="avance-p" data-v="${v}">${t}</button>`;
+  return `<h2 class="sec">📈 Avance de cobros y pagos</h2>
+  <div class="chips">${chip('hoy', 'Hoy')}${chip('semana', `Esta semana (desde ${fechaCorta(ls)})`)}${chip('todo', 'Todo')}</div>
+  ${tarjeta('cobrar')}${tarjeta('pagar')}`;
+}
 function vReportes() {
   const [a, b] = S.rango = rangoPeriodo(S.periodo);
   const o = resumen(a, b);
@@ -557,6 +574,7 @@ function vReportes() {
 
   return `${cabecera('Reportes', a === b ? fechaLarga(a) : `${fechaCorta(a)} al ${fechaCorta(b)}`)}
   ${htmlComparar()}
+  ${htmlAvance()}
   <h2 class="sec">Detalle por fechas</h2>
   <div class="chips">${chip('hoy', 'Hoy')}${chip('semana', 'Esta semana')}${chip('mes', 'Este mes')}${chip('mespasado', 'Mes pasado')}${chip('otro', 'Otras fechas')}</div>
   ${S.periodo === 'otro' ? `<div class="rango"><label>Desde<input type="date" id="r-desde" value="${a}"></label><label>Hasta<input type="date" id="r-hasta" value="${b}"></label></div>` : ''}
@@ -1490,6 +1508,7 @@ const ACC = {
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
   'comp-tab': d => { S.compTab = d.v; render(); },
   'comp-met': d => { S.compMet = d.v; render(); },
+  'avance-p': d => { S.avance = d.v; render(); },
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
   whatsapp: d => { const prov = d.clase === 'pagar', c = cuentas(prov ? 'pagar' : 'cobrar').find(x => x.k === d.k);
     if (!c) return;
