@@ -317,3 +317,6 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .barras.doble div.par i.c{background:var(--cobro)}
 .barras.doble div.par.hoy i{outline:1.5px solid var(--pri)}
 .ley{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}.ley.f{background:var(--fiado)}.ley.c{background:var(--cobro)}
+
+.kpi small.frase{font-weight:700;color:var(--txt);margin-bottom:3px}
+.kpi.baja b{color:var(--pos)}

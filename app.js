@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.0.1';
+const VERSION = '2.0.2';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -240,6 +240,12 @@ function filaRec(r) {
 }
 const listaRecs = (recs, vacio) => recs.length ? `<div class="lista">${recs.map(filaRec).join('')}</div>` : `<div class="vacio">${vacio}</div>`;
 
+/* Tarjeta con la diferencia del día (lo que entró a la cuenta menos lo que salió). Si sale negativa, la deuda bajó. */
+function kpiDif(titulo, valor, frase, sub, cls) {
+  const baja = valor < -0.004;
+  return `<div class="kpi ${baja ? 'baja' : cls}"><span>${titulo}</span><b>${baja ? '− ' : ''}${soles(Math.abs(valor))}</b>
+    <small class="frase">${frase}${baja ? ' (bajó)' : ''}</small><small>${sub}</small></div>`;
+}
 function kpi(titulo, valor, sub, cls = '', act = '') {
   const extra = !act ? '' : act.startsWith('cuentas-') ? ` role="button" tabindex="0" data-act="ir-cuentas" data-v="${act.slice(8)}"`
     : ` role="button" tabindex="0" data-act="nav" data-v="${act}"`;
@@ -307,8 +313,8 @@ function vMovs() {
     <button class="btn-ic" data-act="dia" data-n="1" aria-label="Día siguiente" ${d >= h ? 'disabled' : ''}>›</button>
   </div>
   <section class="kpis">
-    ${kpi('Clientes', o.fiado, `Fiado ${soles(o.fiado)}<br>Cobrado ${soles(o.cobros)}`)}
-    ${kpi('Proveedores', o.compras, `Compras ${soles(o.compras)}<br>Pagado ${soles(o.pagos)}`)}
+    ${kpiDif('Clientes', r2(o.fiado - o.cobros), 'Dinero por cobrar', `Fiado ${soles(o.fiado)}<br>Cobrado ${soles(o.cobros)}`, 'fiado')}
+    ${kpiDif('Proveedores', r2(o.comprasCredito - o.pagos), 'Cuenta por pagar', `Compré a crédito ${soles(o.comprasCredito)}<br>Pagué ${soles(o.pagos)}${o.comprasContado > 0.004 ? `<br>Al contado ${soles(o.comprasContado)} (ya pagado)` : ''}`, 'debo')}
   </section>
   ${htmlMovsDia(recs)}`;
 }
