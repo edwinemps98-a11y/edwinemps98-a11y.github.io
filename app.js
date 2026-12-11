@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.3.0';
+const VERSION = '2.3.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -274,10 +274,7 @@ function vInicio() {
   const desdeTxt = (c, quien) => c.desde ? `${quien} desde ${fechaCorta(c.desde)} · ${haceDias(diasEntre(c.desde, h))}` : '';
   const vacio = t => `<p class="ind-vacio">${t}</p>`;
 
-  // 1. Hoy
-  const o = resumen(h, h);
   const mini = (t, v, cls) => `<div class="mini ${cls}"><small>${t}</small><b class="num">${soles(v)}</b></div>`;
-  const hoy = indicador('📅', 'Hoy', `<div class="minis">${mini('Fiado', o.fiado, 'fiado')}${mini('Cobrado', o.cobros, 'cobro')}${mini('Compré', o.compras, 'compra')}${mini('Pagué', r2(o.pagos + o.comprasContado), 'pago')}</div>`);
   // 2. Clientes que más deben
   const topCli = [...deben].sort((a, b) => b.saldo - a.saldo).slice(0, 2);
   const cli = indicador('👥', 'Clientes que más deben', topCli.length
@@ -307,7 +304,7 @@ function vInicio() {
     ${tarjeta('cobrar', '👥', 'Me deben', tm, deben.length, 'cliente')}
     ${tarjeta('pagar', '🚚', 'Debo', td, debo.length, 'proveedor')}
   </section>
-  ${hoy}${cli}${prov}${antig}${semana}`;
+  ${cli}${prov}${antig}${semana}`;
 }
 
 /* Orden de los movimientos del día: primero proveedores, luego clientes y al final los gastos (igual en Inicio y Cuaderno). */
