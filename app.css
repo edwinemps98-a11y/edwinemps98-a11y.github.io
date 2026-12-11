@@ -398,3 +398,17 @@ button.link{color:var(--pri);font-weight:650;padding:6px 4px;font-size:13.5px}
 .mini.fiado b{color:var(--fiado)}.mini.cobro b{color:var(--cobro)}.mini.compra b{color:var(--compra)}.mini.pago b{color:var(--pago)}
 .avance{margin-top:10px;display:flex;flex-direction:column;gap:5px;font-size:13.5px}
 .avance .comp-barra{height:10px}
+
+/* ===== v2.3: Comparar en Reportes ===== */
+.cmp-seg{margin:4px 0 8px}
+.cmp-met{padding-bottom:2px}.cmp-met .chip{padding:6px 12px;font-size:13.5px}
+.cmp-tit{margin:8px 0 10px;font-size:14px;line-height:1.5;background:#f7f3ed;border-radius:10px;padding:9px 11px}
+.cmp-tit small{color:var(--sub)}
+.cmp-tit .sube,.cmp-d.sube,.cmp-tit .baja,.cmp-d.baja{color:var(--txt);font-weight:700}
+.cmp-lista{display:flex;flex-direction:column;gap:9px}
+.cmp-fila{display:grid;grid-template-columns:92px 1fr 96px;align-items:center;gap:8px}
+.cmp-etq{font-size:13px;font-weight:600;color:var(--sub);line-height:1.15}
+.cmp-etq small{display:block;font-size:10.5px;font-weight:600;color:var(--pri)}
+.cmp-fila.actual .cmp-etq{color:var(--txt);font-weight:800}
+.cmp-v{text-align:right;line-height:1.15}.cmp-v b{display:block;font-size:14px}
+.cmp-d{font-size:11.5px;font-weight:700;color:var(--sub)}

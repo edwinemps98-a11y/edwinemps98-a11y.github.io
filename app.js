@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -63,7 +63,7 @@ const S = {
   cerrados: {}, itemsAbiertos: new Set(),
   recs: new Map(),
   cfg: {autor: '', syncUrl: '', syncKey: '', lastSts: 0, lastSyncAt: 0},
-  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null,
+  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null, compTab: 'semanas', compMet: 'cobros',
   syncEstado: 'idle', syncError: '', instalable: null,
 };
 const guardarCfg = () => DB.set('cfg', S.cfg);
@@ -455,6 +455,54 @@ function porProducto(a, b) {
   return [...m.values()].sort((x, y) => y.sv - x.sv || y.sc - x.sc);
 }
 
+/* Comparar: los últimos días, semanas o meses uno al lado del otro, con cuánto subió o bajó cada uno frente al anterior. */
+const MET_COMP = [['fiado', 'Fiado', 'b-fiado'], ['cobros', 'Cobrado', 'b-cobro'], ['compras', 'Compré', 'b-compra'], ['pagado', 'Pagué', 'b-pago']];
+function periodosComp(tab) {
+  const h = hoyISO(), out = [];
+  if (tab === 'dias') for (let i = 0; i < 7; i++) {
+    const d = addDays(h, -i), x = parseISO(d);
+    out.push({a: d, b: d, etq: i === 0 ? 'Hoy' : i === 1 ? 'Ayer' : `${DIAS[x.getDay()].slice(0, 3)} ${x.getDate()}`, curso: false});
+  } else if (tab === 'semanas') { const ls = rangoPeriodo('semana')[0];
+    for (let i = 0; i < 6; i++) { const a = addDays(ls, -7 * i), b = addDays(a, 6);
+      out.push({a, b: b > h ? h : b, etq: i === 0 ? 'Esta semana' : i === 1 ? 'Semana pasada' : (a.slice(5, 7) === b.slice(5, 7) ? `${parseISO(a).getDate()}–${fechaCorta(b)}` : `${fechaCorta(a)}–${fechaCorta(b)}`), curso: b > h}); }
+  } else { const x = parseISO(h);
+    for (let i = 0; i < 6; i++) { const ini = new Date(x.getFullYear(), x.getMonth() - i, 1), fin = new Date(x.getFullYear(), x.getMonth() - i + 1, 0);
+      const a = isoDate(ini), b = isoDate(fin), nom = MESES[ini.getMonth()];
+      out.push({a, b: b > h ? h : b, etq: nom[0].toUpperCase() + nom.slice(1) + (ini.getFullYear() !== x.getFullYear() ? ' ' + ini.getFullYear() : ''), curso: b > h}); }
+  }
+  const valores = (a, b) => { const o = resumen(a, b); return {fiado: o.fiado, cobros: o.cobros, compras: o.compras, pagado: r2(o.pagos + o.comprasContado)}; };
+  for (const p of out) p.v = valores(p.a, p.b);
+  // El periodo en curso se compara con el anterior hasta el mismo día (ej.: lunes a jueves contra lunes a jueves).
+  if (out[0].curso && out[1]) { const n = diasEntre(out[0].a, out[0].b); out[1].vParcial = valores(out[1].a, addDays(out[1].a, n)); out[1].hastaParcial = addDays(out[1].a, n); }
+  const primera = activos().filter(r => !esDeudaAnt(r)).reduce((m, r) => !m || r.fecha < m ? r.fecha : m, '');
+  const vis = primera ? out.filter((p, i) => i < 2 || p.b >= primera) : out.slice(0, 2);
+  return vis;
+}
+function htmlComparar() {
+  const tab = S.compTab, met = S.compMet, [, nomMet, cls] = MET_COMP.find(m => m[0] === met) || MET_COMP[1];
+  const ps = periodosComp(tab), max = Math.max(1, ...ps.map(p => p.v[met]));
+  const cambio = (v, ant) => { if (ant < 0.005) return v > 0.004 ? '<small class="cmp-d">nuevo</small>' : '<small class="cmp-d">—</small>';
+    const pc = Math.round((v - ant) / ant * 100);
+    return `<small class="cmp-d ${pc > 0 ? 'sube' : pc < 0 ? 'baja' : ''}">${pc > 0 ? '▲' : pc < 0 ? '▼' : '='} ${Math.abs(pc)}%</small>`; };
+  const nomAnt = {dias: 'ayer', semanas: 'la semana pasada', meses: 'el mes pasado'}[tab];
+  const [act, ant] = ps;
+  const antV = ant.vParcial ? ant.vParcial[met] : ant.v[met];
+  const hasta = ant.vParcial ? (tab === 'semanas' ? ` (hasta el ${DIAS[parseISO(ant.hastaParcial).getDay()]})` : ` (hasta el ${parseISO(ant.hastaParcial).getDate()})`) : '';
+  const dif = r2(act.v[met] - antV);
+  const titular = `<p class="cmp-tit">${act.etq}: <b>${soles(act.v[met])}</b> · ${nomAnt}${hasta}: <b>${soles(antV)}</b><br>
+    ${Math.abs(dif) < 0.005 ? 'Igual que ' + nomAnt : `<span class="${dif > 0 ? 'sube' : 'baja'}">${dif > 0 ? '▲' : '▼'} ${soles(Math.abs(dif))} ${dif > 0 ? 'más' : 'menos'}</span> que ${nomAnt}`}</p>`;
+  const comp = ps.filter(p => !p.curso), prom = comp.length ? r2(comp.reduce((a, p) => a + p.v[met], 0) / comp.length) : 0;
+  const uno = {dias: 'día', semanas: 'semana', meses: 'mes'}[tab], elUno = {dias: 'el día', semanas: 'la semana', meses: 'el mes'}[tab];
+  return `<div class="card cmp"><h3>📊 Comparar</h3>
+    <div class="seg cmp-seg">${[['dias', 'Días'], ['semanas', 'Semanas'], ['meses', 'Meses']].map(([v, t]) => `<button class="${tab === v ? 'on' : ''}" data-act="comp-tab" data-v="${v}">${t}</button>`).join('')}</div>
+    <div class="chips cmp-met">${MET_COMP.map(([v, t]) => `<button class="chip ${met === v ? 'on' : ''}" data-act="comp-met" data-v="${v}">${t}</button>`).join('')}</div>
+    ${titular}
+    <div class="cmp-lista">${ps.map((p, i) => `<div class="cmp-fila${i === 0 ? ' actual' : ''}">
+      <span class="cmp-etq">${p.etq}${p.curso ? '<small>en curso</small>' : ''}</span>
+      <span class="comp-barra"><i class="${cls}" style="width:${p.v[met] > 0.004 ? Math.max(2, p.v[met] / max * 100) : 0}%"></i></span>
+      <span class="cmp-v"><b class="num">${soles(p.v[met])}</b>${i < ps.length - 1 ? cambio(p.v[met], i === 0 && ps[1].vParcial ? ps[1].vParcial[met] : ps[i + 1].v[met]) : '<small class="cmp-d">&nbsp;</small>'}</span></div>`).join('')}</div>
+    <p class="ind-pie">${comp.length ? `Promedio por ${uno}${ps.some(p => p.curso) ? ' (sin contar ' + elUno + ' en curso)' : ''}: <b>${soles(prom)}</b><br>` : ''}▲▼ = cambio frente a${tab === 'semanas' ? ' la' : 'l'} ${uno} anterior${ps[0].curso ? `; ${elUno} en curso se compara hasta el mismo día` : ''}.</p></div>`;
+}
 function vReportes() {
   const [a, b] = S.rango = rangoPeriodo(S.periodo);
   const o = resumen(a, b);
@@ -511,6 +559,8 @@ function vReportes() {
       <div class="rk-barra"><i style="width:${p.total / maxP * 100}%"></i></div></div>`).join('')}</div>` : '';
 
   return `${cabecera('Reportes', a === b ? fechaLarga(a) : `${fechaCorta(a)} al ${fechaCorta(b)}`)}
+  ${htmlComparar()}
+  <h2 class="sec">Detalle por fechas</h2>
   <div class="chips">${chip('hoy', 'Hoy')}${chip('semana', 'Esta semana')}${chip('mes', 'Este mes')}${chip('mespasado', 'Mes pasado')}${chip('otro', 'Otras fechas')}</div>
   ${S.periodo === 'otro' ? `<div class="rango"><label>Desde<input type="date" id="r-desde" value="${a}"></label><label>Hasta<input type="date" id="r-hasta" value="${b}"></label></div>` : ''}
   ${recs.length ? `${cardCli}${cardProv}${barras}${listaCli}${listaProv}${listaProd}` : '<div class="vacio" style="margin-top:12px">No hay registros en estas fechas.</div>'}
@@ -1441,6 +1491,8 @@ const ACC = {
   },
   dia: d => { const n = addDays(S.dia, +d.n); if (n <= hoyISO()) { S.dia = n; render(); } },
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
+  'comp-tab': d => { S.compTab = d.v; render(); },
+  'comp-met': d => { S.compMet = d.v; render(); },
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
   whatsapp: d => { const prov = d.clase === 'pagar', c = cuentas(prov ? 'pagar' : 'cobrar').find(x => x.k === d.k);
     if (!c) return;
