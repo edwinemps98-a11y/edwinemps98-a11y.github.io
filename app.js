@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.6.0';
+const VERSION = '2.6.1';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -469,8 +469,8 @@ function htmlAvance() {
   <div class="chips">${chip('hoy', 'Hoy')}${chip('semana', `Esta semana (desde ${fechaCorta(ls)})`)}${chip('todo', 'Todo')}</div>
   ${tarjeta('cobrar')}${tarjeta('pagar')}`;
 }
-/* Top 5: clientes que más se llevaron fiado y proveedores a los que más se compró a crédito (mismo filtro que el avance). */
-function htmlTop5() {
+/* Top 3: clientes que más compran (se llevan fiado) y proveedores a los que más se compró a crédito (mismo filtro que el avance). */
+function htmlTop3() {
   const h = hoyISO(), a = S.avance === 'hoy' ? h : S.avance === 'semana' ? rangoPeriodo('semana')[0] : '0000-00-00';
   const top = (tipo, clase) => { const m = new Map();
     for (const r of activos()) {
@@ -478,20 +478,20 @@ function htmlTop5() {
       const k = norm(r.persona); if (!m.has(k)) m.set(k, {k, nombre: r.persona, total: 0, veces: 0, act: 0});
       const e = m.get(k); e.total += totalRec(r); e.veces++; if (r.act > e.act) { e.act = r.act; e.nombre = r.persona; }
     }
-    const lista = [...m.values()].sort((x, y) => y.total - x.total).slice(0, 5), max = Math.max(1, ...lista.map(e => e.total));
+    const lista = [...m.values()].sort((x, y) => y.total - x.total).slice(0, 3), max = Math.max(1, ...lista.map(e => e.total));
     return lista.length ? lista.map((e, i) => `<button class="rank rank-btn" data-act="cuenta" data-clase="${clase}" data-k="${esc(e.k)}">
         <div class="rk-top"><span><em>${i + 1}</em>${esc(e.nombre)} <small>${e.veces} ${e.veces === 1 ? 'vez' : 'veces'}</small></span><b class="num">${soles(r2(e.total))}</b></div>
         <div class="rk-barra ${clase}"><i style="width:${e.total / max * 100}%"></i></div></button>`).join('')
       : '<p class="ind-vacio">No hay registros en estas fechas.</p>'; };
-  return `<div class="card ind"><div class="ind-cab"><h3>🏆 Clientes que más fiaron</h3></div>${top('venta', 'cobrar')}</div>
-  <div class="card ind"><div class="ind-cab"><h3>🏆 Proveedores: más compras a crédito</h3></div>${top('compra', 'pagar')}</div>`;
+  return `<div class="card ind"><div class="ind-cab"><h3>🏆 Top 3 clientes que más compran</h3></div>${top('venta', 'cobrar')}</div>
+  <div class="card ind"><div class="ind-cab"><h3>🏆 Top 3 proveedores (a crédito)</h3></div>${top('compra', 'pagar')}</div>`;
 }
 function vReportes() {
   const h = hoyISO(), ls = rangoPeriodo('semana')[0];
   const sub = S.avance === 'hoy' ? fechaLarga(h) : S.avance === 'semana' ? `${fechaCorta(ls)} al ${fechaCorta(h)}` : 'Desde el inicio';
   return `${cabecera('Reportes', sub)}
   ${htmlAvance()}
-  ${htmlTop5()}`;
+  ${htmlTop3()}`;
 }
 
 function vAjustes() {
