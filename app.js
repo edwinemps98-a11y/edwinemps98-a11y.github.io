@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.0.2';
+const VERSION = '2.0.3';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -244,7 +244,7 @@ const listaRecs = (recs, vacio) => recs.length ? `<div class="lista">${recs.map(
 function kpiDif(titulo, valor, frase, sub, cls) {
   const baja = valor < -0.004;
   return `<div class="kpi ${baja ? 'baja' : cls}"><span>${titulo}</span><b>${baja ? '− ' : ''}${soles(Math.abs(valor))}</b>
-    <small class="frase">${frase}${baja ? ' (bajó)' : ''}</small><small>${sub}</small></div>`;
+    <small class="frase">${frase}: ${baja ? 'bajó' : valor > 0.004 ? 'aumentó' : 'sin cambio'}</small><small>${sub}</small></div>`;
 }
 function kpi(titulo, valor, sub, cls = '', act = '') {
   const extra = !act ? '' : act.startsWith('cuentas-') ? ` role="button" tabindex="0" data-act="ir-cuentas" data-v="${act.slice(8)}"`
@@ -313,8 +313,8 @@ function vMovs() {
     <button class="btn-ic" data-act="dia" data-n="1" aria-label="Día siguiente" ${d >= h ? 'disabled' : ''}>›</button>
   </div>
   <section class="kpis">
-    ${kpiDif('Clientes', r2(o.fiado - o.cobros), 'Dinero por cobrar', `Fiado ${soles(o.fiado)}<br>Cobrado ${soles(o.cobros)}`, 'fiado')}
-    ${kpiDif('Proveedores', r2(o.comprasCredito - o.pagos), 'Cuenta por pagar', `Compré a crédito ${soles(o.comprasCredito)}<br>Pagué ${soles(o.pagos)}${o.comprasContado > 0.004 ? `<br>Al contado ${soles(o.comprasContado)} (ya pagado)` : ''}`, 'debo')}
+    ${kpiDif('Clientes', r2(o.fiado - o.cobros), 'Me deben', `Fiado ${soles(o.fiado)}<br>Cobrado ${soles(o.cobros)}`, 'fiado')}
+    ${kpiDif('Proveedores', r2(o.comprasCredito - o.pagos), 'Debo', `Compré a crédito ${soles(o.comprasCredito)}<br>Pagué ${soles(o.pagos)}${o.comprasContado > 0.004 ? `<br>Al contado ${soles(o.comprasContado)} (ya pagado)` : ''}`, 'debo')}
   </section>
   ${htmlMovsDia(recs)}`;
 }
