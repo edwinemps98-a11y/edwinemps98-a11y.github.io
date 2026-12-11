@@ -2,7 +2,7 @@
    Todo se guarda en el celular (IndexedDB) y, si se configura, se sincroniza con Google Sheets. */
 'use strict';
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 
 /* ================= Utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -63,7 +63,7 @@ const S = {
   cerrados: {}, itemsAbiertos: new Set(),
   recs: new Map(),
   cfg: {autor: '', syncUrl: '', syncKey: '', lastSts: 0, lastSyncAt: 0},
-  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null, compTab: 'semanas', compMet: 'cobros', avance: 'semana',
+  view: 'inicio', dia: hoyISO(), cuentasTab: 'cobrar', periodo: 'semana', rango: null, avance: 'semana',
   syncEstado: 'idle', syncError: '', instalable: null,
 };
 const guardarCfg = () => DB.set('cfg', S.cfg);
@@ -443,54 +443,6 @@ function porProducto(a, b) {
   return [...m.values()].sort((x, y) => y.sv - x.sv || y.sc - x.sc);
 }
 
-/* Comparar: los últimos días, semanas o meses uno al lado del otro, con cuánto subió o bajó cada uno frente al anterior. */
-const MET_COMP = [['fiado', 'Fiado', 'b-fiado'], ['cobros', 'Cobrado', 'b-cobro'], ['compras', 'Compré', 'b-compra'], ['pagado', 'Pagué', 'b-pago']];
-function periodosComp(tab) {
-  const h = hoyISO(), out = [];
-  if (tab === 'dias') for (let i = 0; i < 7; i++) {
-    const d = addDays(h, -i), x = parseISO(d);
-    out.push({a: d, b: d, etq: i === 0 ? 'Hoy' : i === 1 ? 'Ayer' : `${DIAS[x.getDay()].slice(0, 3)} ${x.getDate()}`, curso: false});
-  } else if (tab === 'semanas') { const ls = rangoPeriodo('semana')[0];
-    for (let i = 0; i < 6; i++) { const a = addDays(ls, -7 * i), b = addDays(a, 6);
-      out.push({a, b: b > h ? h : b, etq: i === 0 ? 'Esta semana' : i === 1 ? 'Semana pasada' : (a.slice(5, 7) === b.slice(5, 7) ? `${parseISO(a).getDate()}–${fechaCorta(b)}` : `${fechaCorta(a)}–${fechaCorta(b)}`), curso: b > h}); }
-  } else { const x = parseISO(h);
-    for (let i = 0; i < 6; i++) { const ini = new Date(x.getFullYear(), x.getMonth() - i, 1), fin = new Date(x.getFullYear(), x.getMonth() - i + 1, 0);
-      const a = isoDate(ini), b = isoDate(fin), nom = MESES[ini.getMonth()];
-      out.push({a, b: b > h ? h : b, etq: nom[0].toUpperCase() + nom.slice(1) + (ini.getFullYear() !== x.getFullYear() ? ' ' + ini.getFullYear() : ''), curso: b > h}); }
-  }
-  const valores = (a, b) => { const o = resumen(a, b); return {fiado: o.fiado, cobros: o.cobros, compras: o.compras, pagado: r2(o.pagos + o.comprasContado)}; };
-  for (const p of out) p.v = valores(p.a, p.b);
-  // El periodo en curso se compara con el anterior hasta el mismo día (ej.: lunes a jueves contra lunes a jueves).
-  if (out[0].curso && out[1]) { const n = diasEntre(out[0].a, out[0].b); out[1].vParcial = valores(out[1].a, addDays(out[1].a, n)); out[1].hastaParcial = addDays(out[1].a, n); }
-  const primera = activos().filter(r => !esDeudaAnt(r)).reduce((m, r) => !m || r.fecha < m ? r.fecha : m, '');
-  const vis = primera ? out.filter((p, i) => i < 2 || p.b >= primera) : out.slice(0, 2);
-  return vis;
-}
-function htmlComparar() {
-  const tab = S.compTab, met = S.compMet, [, nomMet, cls] = MET_COMP.find(m => m[0] === met) || MET_COMP[1];
-  const ps = periodosComp(tab), max = Math.max(1, ...ps.map(p => p.v[met]));
-  const cambio = (v, ant) => { if (ant < 0.005) return v > 0.004 ? '<small class="cmp-d">nuevo</small>' : '<small class="cmp-d">—</small>';
-    const pc = Math.round((v - ant) / ant * 100);
-    return `<small class="cmp-d ${pc > 0 ? 'sube' : pc < 0 ? 'baja' : ''}">${pc > 0 ? '▲' : pc < 0 ? '▼' : '='} ${Math.abs(pc)}%</small>`; };
-  const nomAnt = {dias: 'ayer', semanas: 'la semana pasada', meses: 'el mes pasado'}[tab];
-  const [act, ant] = ps;
-  const antV = ant.vParcial ? ant.vParcial[met] : ant.v[met];
-  const hasta = ant.vParcial ? (tab === 'semanas' ? ` (hasta el ${DIAS[parseISO(ant.hastaParcial).getDay()]})` : ` (hasta el ${parseISO(ant.hastaParcial).getDate()})`) : '';
-  const dif = r2(act.v[met] - antV);
-  const titular = `<p class="cmp-tit">${act.etq}: <b>${soles(act.v[met])}</b> · ${nomAnt}${hasta}: <b>${soles(antV)}</b><br>
-    ${Math.abs(dif) < 0.005 ? 'Igual que ' + nomAnt : `<span class="${dif > 0 ? 'sube' : 'baja'}">${dif > 0 ? '▲' : '▼'} ${soles(Math.abs(dif))} ${dif > 0 ? 'más' : 'menos'}</span> que ${nomAnt}`}</p>`;
-  const comp = ps.filter(p => !p.curso), prom = comp.length ? r2(comp.reduce((a, p) => a + p.v[met], 0) / comp.length) : 0;
-  const uno = {dias: 'día', semanas: 'semana', meses: 'mes'}[tab], elUno = {dias: 'el día', semanas: 'la semana', meses: 'el mes'}[tab];
-  return `<div class="card cmp"><h3>📊 Comparar</h3>
-    <div class="seg cmp-seg">${[['dias', 'Días'], ['semanas', 'Semanas'], ['meses', 'Meses']].map(([v, t]) => `<button class="${tab === v ? 'on' : ''}" data-act="comp-tab" data-v="${v}">${t}</button>`).join('')}</div>
-    <div class="chips cmp-met">${MET_COMP.map(([v, t]) => `<button class="chip ${met === v ? 'on' : ''}" data-act="comp-met" data-v="${v}">${t}</button>`).join('')}</div>
-    ${titular}
-    <div class="cmp-lista">${ps.map((p, i) => `<div class="cmp-fila${i === 0 ? ' actual' : ''}">
-      <span class="cmp-etq">${p.etq}${p.curso ? '<small>en curso</small>' : ''}</span>
-      <span class="comp-barra"><i class="${cls}" style="width:${p.v[met] > 0.004 ? Math.max(2, p.v[met] / max * 100) : 0}%"></i></span>
-      <span class="cmp-v"><b class="num">${soles(p.v[met])}</b>${i < ps.length - 1 ? cambio(p.v[met], i === 0 && ps[1].vParcial ? ps[1].vParcial[met] : ps[i + 1].v[met]) : '<small class="cmp-d">&nbsp;</small>'}</span></div>`).join('')}</div>
-    <p class="ind-pie">${comp.length ? `Promedio por ${uno}${ps.some(p => p.curso) ? ' (sin contar ' + elUno + ' en curso)' : ''}: <b>${soles(prom)}</b><br>` : ''}▲▼ = cambio frente a${tab === 'semanas' ? ' la' : 'l'} ${uno} anterior${ps[0].curso ? `; ${elUno} en curso se compara hasta el mismo día` : ''}.</p></div>`;
-}
 /* Avance: lo que se fió frente a lo que se cobró (clientes) y lo comprado a crédito frente a lo pagado (proveedores).
    Filtros: hoy, esta semana o todo (todo incluye la deuda anterior, así la diferencia es lo que se debe hoy). */
 function htmlAvance() {
@@ -518,69 +470,10 @@ function htmlAvance() {
   ${tarjeta('cobrar')}${tarjeta('pagar')}`;
 }
 function vReportes() {
-  const [a, b] = S.rango = rangoPeriodo(S.periodo);
-  const o = resumen(a, b);
-  const chip = (p, t) => `<button class="chip ${S.periodo === p ? 'on' : ''}" data-act="periodo" data-p="${p}">${t}</button>`;
-  const recs = activos().filter(r => r.fecha >= a && r.fecha <= b && !esDeudaAnt(r));
-  // Dos barras horizontales para comparar lo que entra a la cuenta con lo que sale.
-  const barraPar = filas => { const max = Math.max(1, ...filas.map(f => f[1]));
-    return `<div class="comp">${filas.map(([etq, v, cls, nota]) => `<div class="comp-fila"><span class="comp-etq">${etq}</span>
-      <span class="comp-barra"><i class="${cls}" style="width:${Math.max(v > 0.004 ? 2 : 0, v / max * 100)}%"></i></span><b class="num">${soles(v)}</b>${nota ? `<small>${nota}</small>` : ''}</div>`).join('')}</div>`; };
-  const frase = (v, quien) => Math.abs(v) < 0.005 ? `<p class="comp-res">${quien} <b>no cambió</b>.</p>`
-    : `<p class="comp-res ${v > 0 ? 'sube' : 'baja'}">${quien} <b>${v > 0 ? 'aumentó' : 'bajó'} ${soles(Math.abs(v))}</b></p>`;
-  const pagado = r2(o.pagos + o.comprasContado);
-  const cardCli = `<div class="card rep"><h3>👥 Clientes</h3>
-    ${barraPar([['Fiado', o.fiado, 'b-fiado', ''], ['Cobrado', o.cobros, 'b-cobro', '']])}
-    ${frase(r2(o.fiado - o.cobros), 'Lo que te deben')}</div>`;
-  const cardProv = `<div class="card rep"><h3>🚚 Proveedores</h3>
-    ${barraPar([['Compré', o.compras, 'b-compra', o.comprasContado > 0.004 ? `${soles(o.comprasCredito)} a crédito · ${soles(o.comprasContado)} al contado` : ''],
-      ['Pagué', pagado, 'b-pago', o.comprasContado > 0.004 ? `incluye ${soles(o.comprasContado)} al contado` : '']])}
-    ${frase(r2(o.compras - pagado), 'Lo que debes')}</div>`;
-  const hoy = `<div class="saldo-hoy"><span>Al día de hoy</span>
-    <button data-act="ir-cuentas" data-v="cobrar"><small>Me deben</small><b class="num" style="color:var(--fiado)">${soles(totalMeDeben())}</b></button>
-    <button data-act="ir-cuentas" data-v="pagar"><small>Debo</small><b class="num" style="color:var(--compra)">${soles(totalDebo())}</b></button></div>`;
-  // fiado y cobrado por día
-  const n = diasEntre(a, b) + 1; let barras = '';
-  if (n > 1 && n <= 62) {
-    const vals = []; for (let i = 0; i < n; i++) { const d = addDays(a, i), x = resumen(d, d); vals.push([d, x.fiado, x.cobros]); }
-    const max = Math.max(1, ...vals.map(v => Math.max(v[1], v[2])));
-    barras = `<div class="card"><h3>Fiado y cobrado por día</h3><div class="ley-top"><span><i class="ley f"></i>Fiado</span><span><i class="ley c"></i>Cobrado</span></div>
-      <div class="barras doble">${vals.map(([d, f, c]) =>
-      `<div class="par${d === hoyISO() ? ' hoy' : ''}" title="${fechaCorta(d)}: fiado ${soles(f)} · cobrado ${soles(c)}"><i style="height:${Math.max(1.5, f / max * 100)}%"></i><i class="c" style="height:${Math.max(1.5, c / max * 100)}%"></i></div>`).join('')}</div>
-      <div class="barras-eje"><span>${fechaCorta(a)}</span><span>${fechaCorta(b)}</span></div></div>`;
-  }
-  // por persona: una fila por persona con lo del periodo y cuánto debe hoy
-  const porP = (tipos) => { const m = new Map(); recs.filter(r => tipos.includes(r.tipo)).forEach(r => {
-      const k = norm(r.persona); if (!m.has(k)) m.set(k, {k, nombre: r.persona, cargo: 0, abono: 0});
-      const e = m.get(k); if (r.tipo === 'cobro' || r.tipo === 'pago') e.abono += totalRec(r); else e.cargo += totalRec(r); });
-    return [...m.values()].sort(porNombre); };
-  const cli = porP(['venta', 'cobro']), prov = porP(['compra', 'pago']);
-  const saldoCli = new Map(cuentas('cobrar').map(c => [c.k, c.saldo])), saldoProv = new Map(cuentas('pagar').map(c => [c.k, c.saldo]));
-  const filas = (lista, t1, t2, saldos, clase) => `<div class="rep-lista">${lista.map(e => { const sd = Math.max(0, saldos.get(e.k) || 0);
-    return `<button class="rep-fila" data-act="cuenta" data-clase="${clase}" data-k="${esc(e.k)}"><span class="avatar${clase === 'pagar' ? ' prov' : ''}">${esc(inicial(e.nombre))}</span>
-      <span class="rf-main"><b>${esc(e.nombre)}</b><small>${t1} ${soles(e.cargo)} · ${t2} ${soles(e.abono)}</small></span>
-      <span class="rf-saldo">${sd > 0.004 ? `<b class="num" style="color:${clase === 'cobrar' ? 'var(--fiado)' : 'var(--compra)'}">${soles(sd)}</b><small>${clase === 'cobrar' ? 'debe hoy' : 'le debes'}</small>` : '<b style="color:var(--pos)">Al día</b>'}</span></button>`; }).join('')}</div>`;
-  const listaCli = cli.length ? `<div class="card"><h3>👥 Por cliente <span class="pill">${cli.length}</span></h3>${filas(cli, 'Fiado', 'Cobrado', saldoCli, 'cobrar')}</div>` : '';
-  const listaProv = prov.length ? `<div class="card"><h3>🚚 Por proveedor <span class="pill">${prov.length}</span></h3>${filas(prov, 'Compré', 'Pagué', saldoProv, 'pagar')}</div>` : '';
-  // productos más fiados, con barra según el total
-  const pm = new Map();
-  recs.filter(r => r.tipo === 'venta' && r.items).forEach(r => r.items.forEach(it => {
-    const k = it.pid || norm(it.p); if (!pm.has(k)) pm.set(k, {p: it.p || 'Producto', u: it.u || 'kg', cant: 0, total: 0});
-    const e = pm.get(k); e.cant += num(it.cant); e.total += num(it.total); }));
-  const prods = [...pm.values()].sort((x, y) => y.total - x.total), maxP = Math.max(1, ...prods.map(p => p.total));
-  const listaProd = prods.length ? `<div class="card"><h3>Productos más fiados</h3>${prods.map((p, i) => `<div class="rank">
-      <div class="rk-top"><span><em>${i + 1}</em>${esc(p.p)}${p.cant ? ` <small>${fmtCant(r2(p.cant))} ${esc(p.u)}</small>` : ''}</span><b class="num">${soles(p.total)}</b></div>
-      <div class="rk-barra"><i style="width:${p.total / maxP * 100}%"></i></div></div>`).join('')}</div>` : '';
-
-  return `${cabecera('Reportes', a === b ? fechaLarga(a) : `${fechaCorta(a)} al ${fechaCorta(b)}`)}
-  ${htmlComparar()}
-  ${htmlAvance()}
-  <h2 class="sec">Detalle por fechas</h2>
-  <div class="chips">${chip('hoy', 'Hoy')}${chip('semana', 'Esta semana')}${chip('mes', 'Este mes')}${chip('mespasado', 'Mes pasado')}${chip('otro', 'Otras fechas')}</div>
-  ${S.periodo === 'otro' ? `<div class="rango"><label>Desde<input type="date" id="r-desde" value="${a}"></label><label>Hasta<input type="date" id="r-hasta" value="${b}"></label></div>` : ''}
-  ${recs.length ? `${cardCli}${cardProv}${barras}${listaCli}${listaProv}${listaProd}` : '<div class="vacio" style="margin-top:12px">No hay registros en estas fechas.</div>'}
-  ${hoy}
-  <div class="fila-btns"><button class="btn" data-act="exportar" data-rango="1">📤 Exportar estas fechas a Excel</button></div>`;
+  const h = hoyISO(), ls = rangoPeriodo('semana')[0];
+  const sub = S.avance === 'hoy' ? fechaLarga(h) : S.avance === 'semana' ? `${fechaCorta(ls)} al ${fechaCorta(h)}` : 'Desde el inicio';
+  return `${cabecera('Reportes', sub)}
+  ${htmlAvance()}`;
 }
 
 function vAjustes() {
@@ -1506,8 +1399,6 @@ const ACC = {
   },
   dia: d => { const n = addDays(S.dia, +d.n); if (n <= hoyISO()) { S.dia = n; render(); } },
   'cuentas-tab': d => { S.cuentasTab = d.v; render(); },
-  'comp-tab': d => { S.compTab = d.v; render(); },
-  'comp-met': d => { S.compMet = d.v; render(); },
   'avance-p': d => { S.avance = d.v; render(); },
   cuenta: d => abrirCuenta(d.clase || S.cuentasTab, d.k),
   whatsapp: d => { const prov = d.clase === 'pagar', c = cuentas(prov ? 'pagar' : 'cobrar').find(x => x.k === d.k);
